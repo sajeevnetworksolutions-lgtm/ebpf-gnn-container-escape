@@ -1,0 +1,22 @@
+version: '3.8'
+
+services:
+  ebpf-gnn-soc:
+    build: .
+    container_name: ebpf-gnn-soc
+    privileged: true
+    pid: host
+    network_mode: host
+    cap_add:
+      - SYS_ADMIN
+      - BPF
+      - PERFMON
+      - SYS_RESOURCE
+    volumes:
+      - /sys:/sys:ro
+      - /sys/fs/bpf:/sys/fs/bpf
+      - /sys/kernel/debug:/sys/kernel/debug
+      - /var/run:/var/run:ro
+    ports:
+      - "8080:8080"
+    restart: unless-stopped

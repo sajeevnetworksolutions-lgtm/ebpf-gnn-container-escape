@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ebpf-gnn-agent
+  namespace: kube-system
+  labels:
+    app: ebpf-gnn
+    tier: security-node-agent
+spec:
+  selector:
+    matchLabels:
+      app: ebpf-gnn
+  template:
+    metadata:
+      labels:
+        app: ebpf-gnn
+    spec:
+      hostPID: true
+      hostNetwork: true
+      containers:
+      - name: ebpf-gnn-daemon
+        image: antigravity/ebpf-gnn:latest
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          privileged: true
+          capabilities:
+            add:
+            - SYS_ADMIN
+            - BPF
+            - PERFMON
+            - SYS_RESOURCE
+        resources:
+          limits:
+            cpu: "200m"
+            memory: "256Mi"
+          requests:
+            cpu: "50m"
+            memory: "128Mi"
+        volumeMounts:
+        - name: sys
+          mountPath: /sys
+          readOnly: false
+        - name: bpf
+          mountPath: /sys/fs/bpf
+          mountPropagation: Bidirectional
+        - name: debugfs
+          mountPath: /sys/kernel/debug
+          readOnly: false
+        - name: run
+          mountPath: /var/run
+          readOnly: true
+      volumes:
+      - name: sys
+        hostPath:
+          path: /sys
+      - name: bpf
+        hostPath:
+          path: /sys/fs/bpf
+      - name: debugfs
+        hostPath:
+          path: /sys/kernel/debug
+      - name: run
+        hostPath:
+          path: /var/run
