@@ -116,6 +116,9 @@ class GraphSAGEAnomalyDetector(nn.Module):
         if num_graphs is None:
             num_graphs = int(batch.max().item()) + 1 if batch.numel() > 0 else 1
 
+        if x.size(0) == 0:
+            return torch.zeros((num_graphs, 1), device=x.device)
+
         # Project input features
         h = F.relu(self.input_proj(x))
 

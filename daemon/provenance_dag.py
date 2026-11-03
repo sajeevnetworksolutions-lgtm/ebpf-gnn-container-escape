@@ -218,11 +218,17 @@ class ProvenanceDAG:
         subgraph_nodes: Set[str] = {root_node}
 
         # Ancestors (causal provenance / what led to this)
+        ancestors = set()
         try:
             ancestors = nx.ancestors(self.graph, root_node)
             subgraph_nodes.update(ancestors)
         except Exception:
             pass
+
+        # Actions performed by causal ancestors (e.g. parent wrote to sensitive file or swapped namespace)
+        for anc in ancestors:
+            for succ in self.graph.successors(anc):
+                subgraph_nodes.add(succ)
 
         # Descendants (consequences / forward execution)
         try:

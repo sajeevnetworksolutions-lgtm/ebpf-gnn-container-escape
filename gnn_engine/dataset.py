@@ -70,6 +70,14 @@ def graph_to_tensors(subgraph: nx.MultiDiGraph, label: int = 0) -> Dict[str, Any
     nodes = list(subgraph.nodes())
     node_to_idx = {node: i for i, node in enumerate(nodes)}
 
+    if len(nodes) == 0:
+        return {
+            "x": torch.zeros((0, 16), dtype=torch.float32),
+            "edge_index": torch.zeros((2, 0), dtype=torch.long),
+            "y": torch.tensor([label], dtype=torch.float32),
+            "num_nodes": 0,
+        }
+
     # Node Feature Matrix [N, 16]
     x = np.array([extract_node_features(subgraph, node) for node in nodes], dtype=np.float32)
 
@@ -108,12 +116,23 @@ def collate_graph_batch(graphs: List[Dict[str, Any]]) -> Tuple[torch.Tensor, tor
         edge_index = g["edge_index"]
         num_nodes = g["num_nodes"]
 
+        if num_nodes == 0:
+            continue
+
         total_x.append(x)
         total_edge_index.append(edge_index + node_offset)
         batch_indices.append(torch.full((num_nodes,), graph_idx, dtype=torch.long))
         labels.append(g["y"])
 
         node_offset += num_nodes
+
+    if len(total_x) == 0:
+        return (
+            torch.zeros((0, 16), dtype=torch.float32),
+            torch.zeros((2, 0), dtype=torch.long),
+            torch.zeros((0,), dtype=torch.long),
+            torch.zeros((0, 1), dtype=torch.float32),
+        )
 
     x_batch = torch.cat(total_x, dim=0)
     edge_index_batch = torch.cat(total_edge_index, dim=1)
