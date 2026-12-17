@@ -1,121 +1,122 @@
 # eBPF-GNN: Zero-Day Container Escape & Privilege Escalation Detection in Kubernetes
 
-[![License: Dual BSD/GPL](https://img.shields.io/badge/License-Dual%20BSD%2FGPL-blue.svg)](LICENSE)
+[![License: Dual BSD/GPL](https://img.shields.io/badge/License-Dual%20BSD%2FGPL-blue.svg)](ebpf/probes.bpf.c)
 [![Framework: PyTorch](https://img.shields.io/badge/ML-PyTorch%20%7C%20GraphSAGE-ee4c2c.svg)](https://pytorch.org/)
 [![Kernel: eBPF / BPF CO-RE](https://img.shields.io/badge/Kernel-eBPF%20%2F%20libbpf-orange.svg)](https://ebpf.io/)
-[![Kubernetes: Native](https://img.shields.io/badge/K8s-DaemonSet%20Mitigation-326ce5.svg)](https://kubernetes.io/)
+[![Kubernetes: Native](https://img.shields.io/badge/K8s-DaemonSet%20Mitigation-326ce5.svg)](k8s/daemonset.yaml)
 
-An in-kernel, provenance-driven detection and autonomous mitigation framework designed for enterprise Kubernetes clusters. `eBPF-GNN` captures fine-grained system call telemetry directly in Linux kernel space with **$<2\%$ CPU overhead**, constructs real-time **System Provenance Directed Acyclic Graphs (DAGs)**, and applies an inductive **Graph Neural Network (GraphSAGE)** to detect zero-day container breakout attempts in **$<5\text{ ms}$**.
+An in-kernel, provenance-driven detection and autonomous mitigation framework for Kubernetes clusters. `eBPF-GNN` pairs Linux eBPF CO-RE kernel probes (`libbpf` ring buffer) with a streaming **System Provenance Directed Acyclic Graph (DAG)** and an inductive **Edge-Conditioned GraphSAGE** model to detect container escape and privilege escalation subgraphs in **sub-5 ms** latency and trigger **MITRE ATT&CK**-mapped Kubernetes containment.
+
+> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md).
 
 ---
 
-## 🏗️ 5-Stage System Architecture
+## System Architecture
 
 ```mermaid
 flowchart LR
-    A["Stage 1: K8s Workloads<br/>(Pods & Microservices)"] -->|Syscalls| B["Stage 2: eBPF Probes<br/>(sys_enter_setns, execve, etc.)"]
-    B -->|Ring Buffer Events| C["Stage 3: Provenance DAG<br/>(Process, File, Socket Lineage)"]
-    C -->|Causal Subgraphs| D["Stage 4: GNN Engine<br/>(GraphSAGE Anomaly Scoring)"]
-    D -->|Breakout Score > 0.70| E["Stage 5: Mitigation<br/>(MITRE Mapping & Pod Eviction)"]
+    A["Stage 1: K8s Pods<br/>(Container Workloads)"] -->|Syscalls| B["Stage 2: eBPF Probes<br/>(probes.bpf.c + RingBuf)"]
+    B -->|Ordered SysEvents| C["Stage 3: Provenance DAG<br/>(G_t = V_t, E_t, phi_V, phi_E)"]
+    C -->|Causal Subgraphs| D["Stage 4: GraphSAGE GNN<br/>(Edge-Conditioned Scoring)"]
+    D -->|Score >= 0.70| E["Stage 5: K8s Mitigation<br/>(MITRE Mapping & Containment)"]
+    D -->|REST API| F["Light Mode SOC Dashboard"]
 ```
 
-1. **Stage 1 (Kubernetes Workloads):** Production container pods running microservices (Nginx, Redis, CI/CD runners).
-2. **Stage 2 (In-Kernel eBPF Probes):** Non-invasive C tracepoints (`sys_enter_setns`, `sys_enter_execve`, `sys_enter_vfs_write`, `sys_enter_ptrace`, `sock_create`) streaming zero-copy event structures through high-throughput ring buffers.
-3. **Stage 3 (Dynamic Provenance DAG Constructor):** Real-time Directed Acyclic Graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ tracking causal interactions across container and host namespace boundaries with a sliding time window.
-4. **Stage 4 (Inductive GraphSAGE Anomaly Engine):** Evaluates multi-hop structural embeddings with neighbor message passing and global graph pooling to compute an Anomaly Breakout Probability $\in [0, 1]$.
-5. **Stage 5 (MITRE ATT&CK Mapping & Autonomous Mitigation):** Classifies threats against the MITRE ATT&CK for Containers taxonomy (T1611, T1610, T1055, T1068) and enforces sub-millisecond pod quarantine and Kube-API pod deletion.
+1. **In-Kernel eBPF Telemetry (`ebpf/`):** CO-RE probes (`probes.bpf.c`, `probes.h`, `collector_shim.c`) capturing `sys_enter_setns`, `sys_enter_execve`, `kprobe/vfs_write`, `sys_enter_ptrace`, `sched_process_fork`, `sys_enter_socket`, and `sys_enter_mount` with capability bitmasks (`cap_effective`), cgroup IDs, namespace inodes, and per-CPU drop counters.
+2. **Userspace Collector (`daemon/ebpf_collector.py`, `daemon/events.py`):** Zero-padding 224-byte `ctypes` ABI decoder, `EventReorderBuffer`, `/proc/<pid>/cgroup` container attribution, and clean kernel resource lifecycle.
+3. **Provenance DAG (`daemon/provenance_dag.py`):** Streaming causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with duplicate-event deduplication, missing-parent tolerance, cycle prevention, bounded backward/forward BFS slicing, and sliding-window pruning.
+4. **Edge-Conditioned GraphSAGE (`gnn_engine/`):** Inductive 3-layer GraphSAGE consuming node features ($\phi_V \in \mathbb{R}^{16}$) and edge features ($\phi_E \in \mathbb{R}^{10}$) with vectorized `scatter_reduce_` readout pooling. Trained with `BCEWithLogitsLoss` on signature-grouped leakage-free splits.
+5. **Autonomous K8s Containment (`daemon/k8s_mitigation.py`, `k8s/`):** Maps threats to MITRE ATT&CK for Containers (`T1611`, `T1610`, `T1055`, `T1068`), selects policy (`QUARANTINE_AND_EVICT`, `QUARANTINE_ISOLATE`, `ALERT_ONLY`), creates deny-all `NetworkPolicy`, evicts pods, supports rollback, and persists JSONL audit logs.
+6. **REST API & Light Mode SOC Dashboard (`dashboard/`):** Thread-safe server exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate`.
 
 ---
 
-## 🎯 Targeted Threat Vectors
+## Targeted Threat Vectors & MITRE Mapping
 
-| Threat Vector | CVE / Mechanism | Monitored Syscall Hook | MITRE ATT&CK ID |
+| Threat Vector | CVE / Mechanism | Primary Hook | MITRE ATT&CK ID |
 | :--- | :--- | :--- | :--- |
-| **Dirty Pipe** | CVE-2022-0847 (Pipe splice page corrupt) | `vfs_write` (`/etc/passwd`), `execve` | **T1068** (Privilege Escalation) |
-| **runc Breakout** | CVE-2024-21626 (`/proc/self/fd` cwd leak) | `sys_enter_setns`, `execve` | **T1611** (Escape to Host) |
-| **Release Agent Abuse** | `CAP_SYS_ADMIN` cgroup breakout | `mount`, `vfs_write` (`release_agent`) | **T1068** (Privilege Escalation) |
-| **Docker Socket Abuse** | Sensitive `/var/run/docker.sock` mount | `vfs_write`, `sock_create` | **T1610** (Deploy Container) |
-| **Process Injection** | Cross-boundary memory hijacking | `sys_enter_ptrace` (`PTRACE_POKETEXT`)| **T1055** (Process Injection) |
+| **Dirty Pipe** | `CVE-2022-0847` (Page cache splice) | `kprobe/vfs_write`, `execve` | **T1068** (Privilege Escalation) |
+| **runc Breakout** | `CVE-2024-21626` (`/proc/self/fd` leak) | `sys_enter_setns`, `execve` | **T1611** (Escape to Host) |
+| **Release Agent Abuse** | `CAP_SYS_ADMIN` cgroup breakout | `mount`, `vfs_write`, `execve` | **T1068** (Privilege Escalation) |
+| **Docker Socket Abuse** | `/var/run/docker.sock` / `containerd.sock` | `vfs_write`, `execve` | **T1610** (Deploy Container) |
+| **Process Injection** | Cross-boundary memory hijacking | `sys_enter_ptrace` | **T1055** (Process Injection) |
 
 ---
 
-## 📐 Mathematical Formulation
+## Verified Benchmark Summary (800 Trials + 5-Fold LOAO)
 
-### 1. Provenance Graph Representation (Eq. 1)
-$$G_t = (V_t, E_t, \phi_V, \phi_E)$$
-* $V_t$: Set of active entities (Processes, Files, Sockets, Namespaces) with node feature mapping $\phi_V(v) \in \mathbb{R}^{16}$.
-* $E_t \subseteq V_t \times V_t$: Directed causal edges representing system calls.
-
-### 2. Inductive GraphSAGE Message Passing (Eq. 2)
-$$h_v^{(k)} = \sigma \left[ W^{(k)} \cdot \text{CONCAT}\left( h_v^{(k-1)}, \text{AGGREGATE}_k\left( \{h_u^{(k-1)}, \forall u \in \mathcal{N}(v)\} \right) \right) \right]$$
-
-### 3. Subgraph Breakout Anomaly Score (Eq. 3)
-$$\text{Score}(G_{\text{sub}}) = \text{Sigmoid}\left(\text{MLP}\left[\text{READOUT}\left(\{h_v^{(K)}, \forall v \in V(G_{\text{sub}})\}\right)\right]\right) \in [0, 1]$$
+Measured on synthetic provenance telemetry (`seed=2026`, `simulation_dry_run` mitigation):
+- **Confusion Matrix:** `TP = 500`, `FP = 0`, `TN = 300`, `FN = 0`
+- **Detection Rate (Recall):** `100.00%` | **Precision:** `100.00%` | **F1:** `1.0000` | **FAR:** `0.00%`
+- **Inference Latency:** Mean `1.523 ms` | P50 `1.376 ms` | **P95 `2.500 ms`** (`< 5 ms` target) | P99 `3.437 ms`
+- **Leave-One-Attack-Out (LOAO) Zero-Day Recall:** `100.00%` across all 5 held-out attack families (`0.00%` benign FAR).
 
 ---
 
-## 📊 Empirical Benchmarks vs Traditional Agents
+## Quick Start
 
-| Performance Metric | Traditional Agent (`auditd` / `Falco`) | Proposed **eBPF-GNN** |
-| :--- | :--- | :--- |
-| **Runtime CPU Overhead** | 15% – 25% (under heavy I/O) | **$< 2.0\%$** (in-kernel) |
-| **Dirty Pipe Detection (CVE-2022-0847)** | 18.5% (misses isolated writes) | **$\ge 95.2\%$** (causal path detected) |
-| **runc Breakout (CVE-2024-21626)** | 24.0% (bypassed) | **$\ge 94.8\%$** |
-| **Detection Time-to-Compromise (TTC)** | 120 ms – 450 ms | **$< 5\text{ ms}$** (real-time containment) |
-| **False Alarm Rate (FAR under stress)**| 8.4% on Nginx/Redis stress | **$< 0.8\%$** |
-
----
-
-## 🚀 Quick Start & CLI Usage
-
-### 1. Installation
 ```bash
-# Clone the repository
-cd ebpf-gnn
-
-# Install dependencies
 pip install -r requirements.txt
-```
 
-### 2. Train the GraphSAGE Anomaly Model
-```bash
-python main.py train --epochs 25
-```
+# 1. Generate deterministic dataset corpus (400 graphs, seed=42)
+python daemon/dataset_corpus.py
 
-### 3. Run Live Streaming Detection & Mitigation Demo
-```bash
-python main.py demo
-```
+# 2. Train GraphSAGE model (leakage-free signature split)
+python main.py train --epochs 30 --seed 42
 
-### 4. Run Comprehensive Empirical Benchmark
-```bash
+# 3. Run full test suite (33 unit & integration tests)
+python -m pytest -v
+
+# 4. Run 800-trial empirical benchmark + LOAO zero-day evaluation
 python main.py benchmark --trials 100
+
+# 5. Launch Light Mode Web SOC Dashboard (http://localhost:8080)
+python main.py dashboard --port 8080
+
+# 6. Compile & run live kernel collector (Linux >=5.8 with BTF & root/CAP_BPF)
+make -C ebpf
+sudo python3 main.py collect
 ```
 
 ---
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```
 ebpf-gnn/
-├── ebpf/                       # In-Kernel eBPF C Probes
-│   ├── probes.bpf.c            # Kernel hooks (setns, execve, vfs_write, ptrace)
-│   ├── probes.h                # Kernel-userspace shared data structs
-│   └── Makefile                # Clang / BPF build rules
-├── daemon/                     # Telemetry & DAG Construction
-│   ├── events.py               # Event schemas & Ctypes parser
-│   ├── provenance_dag.py       # Causal DAG constructor & windowing
-│   ├── telemetry_generator.py  # Benign workload & CVE exploit generator
-│   └── k8s_mitigation.py       # Kube-API pod isolation & MITRE mapper
-├── gnn_engine/                 # Deep Graph Learning Engine
-│   ├── model.py                # Inductive GraphSAGE architecture
-│   ├── dataset.py              # Provenance vectorization & batch collator
-│   ├── train.py                # Model training & checkpointing
-│   ├── inference.py            # Real-time sub-5ms inference engine
-│   └── weights/                # Saved checkpoints (ebpf_gnn_best.pt)
-├── k8s/                        # Kubernetes Deployment Manifests
-│   └── daemonset.yaml          # Cluster node agent manifest
-├── benchmark.py                # Comprehensive evaluation suite
-├── main.py                     # Unified CLI entry point
-└── requirements.txt            # Python dependencies
+├── ebpf/                       # Linux Kernel CO-RE eBPF probes & libbpf C shim
+│   ├── probes.bpf.c
+│   ├── probes.h
+│   ├── collector_shim.c
+│   └── Makefile
+├── daemon/                     # Collector, Provenance DAG, Simulator, Mitigation
+│   ├── ebpf_collector.py
+│   ├── events.py
+│   ├── provenance_dag.py
+│   ├── telemetry_generator.py
+│   ├── dataset_corpus.py
+│   └── k8s_mitigation.py
+├── gnn_engine/                 # Edge-Conditioned GraphSAGE Engine
+│   ├── model.py
+│   ├── dataset.py
+│   ├── train.py
+│   ├── inference.py
+│   └── weights/ebpf_gnn_best.pt
+├── dashboard/                  # Light Mode SOC UI & Threading REST API
+│   ├── index.html
+│   └── server.py
+├── k8s/                        # Kubernetes DaemonSet, RBAC & Quarantine NetworkPolicy
+│   ├── daemonset.yaml
+│   ├── rbac.yaml
+│   └── quarantine-networkpolicy.yaml
+├── data/                       # Deterministic Corpus (JSON + PyTorch Tensors)
+│   ├── provenance_corpus.json
+│   └── benchmark_dataset.pt
+├── docs/                       # Research Baseline & Validation Reports
+│   ├── RESEARCH_BASELINE.md
+│   └── VALIDATION_REPORT.md
+├── tests/                      # Complete Pytest/Unittest Suite (33 tests)
+├── benchmark.py
+├── main.py
+└── requirements.txt
 ```

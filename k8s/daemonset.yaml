@@ -15,6 +15,7 @@ spec:
       labels:
         app: ebpf-gnn
     spec:
+      serviceAccountName: ebpf-gnn-agent
       hostPID: true
       hostNetwork: true
       containers:

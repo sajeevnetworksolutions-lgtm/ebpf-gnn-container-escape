@@ -15,6 +15,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+*.jsonl
+.pytest_cache/
 
 # Build artifacts
 ebpf/*.o
+ebpf/vmlinux.h

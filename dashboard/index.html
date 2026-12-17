@@ -3,64 +3,75 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>eBPF-GNN | Zero-Day Container Escape SOC Dashboard</title>
-    <!-- Tailwind CSS -->
+    <title>eBPF-GNN | Container Escape SOC Dashboard</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Vis.js Network Graph -->
     <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
-    <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
         body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; color: #0F172A; }
         .mono { font-family: 'JetBrains Mono', monospace; }
-        #network-graph { width: 100%; height: 480px; background: #FFFFFF; border-radius: 0.75rem; border: 1px solid #E2E8F0; }
-        .light-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05); }
+        #network-graph { width: 100%; height: 440px; background: #FFFFFF; border-radius: 0.75rem; border: 1px solid #E2E8F0; }
+        .light-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05); }
         .alert-escaped { background: #FFF1F2; border-color: #FECDD3; }
         .alert-secure { background: #F0FDF4; border-color: #BBF7D0; }
     </style>
 </head>
 <body class="min-h-screen p-6 bg-slate-50 text-slate-900">
     <!-- Header -->
-    <header class="flex flex-col md:flex-row items-center justify-between pb-6 border-b border-slate-200 mb-6 gap-4 bg-white p-5 rounded-2xl border shadow-sm">
+    <header class="flex flex-col xl:flex-row items-start xl:items-center justify-between pb-5 border-b border-slate-200 mb-6 gap-4 bg-white p-5 rounded-2xl border shadow-sm">
         <div class="flex items-center gap-4">
             <div class="p-3 bg-blue-600 rounded-xl shadow-md shadow-blue-500/20">
                 <i data-lucide="shield-alert" class="w-8 h-8 text-white"></i>
             </div>
             <div>
-                <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-3">
-                    eBPF-GNN <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-mono font-semibold">LIGHT MODE</span>
+                <h1 class="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2.5 flex-wrap">
+                    eBPF-GNN
+                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-mono font-semibold" id="badge-telemetry">SYNCING...</span>
+                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-semibold" id="badge-k8s-mode">K8s: ...</span>
                 </h1>
-                <p class="text-xs text-slate-500 font-medium">Zero-Day Container Escape & Privilege Escalation Detection in Kubernetes</p>
+                <p class="text-xs text-slate-500 font-medium mt-0.5">Zero-Day Container Escape &amp; Privilege Escalation Detection in Kubernetes</p>
             </div>
         </div>
 
-        <!-- Controls -->
-        <div class="flex items-center gap-2.5 flex-wrap">
-            <button onclick="simulate('nginx')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-2 shadow-sm">
-                <i data-lucide="globe" class="w-4 h-4 text-blue-600"></i> Normal Nginx Traffic
+        <!-- Scenario Controls -->
+        <div class="flex items-center gap-2 flex-wrap">
+            <button onclick="simulate('nginx')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
+                <i data-lucide="globe" class="w-3.5 h-3.5 text-blue-600"></i> Nginx
             </button>
-            <button onclick="simulate('dirty_pipe')" class="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg border border-rose-200 transition flex items-center gap-2 shadow-sm">
-                <i data-lucide="flame" class="w-4 h-4 text-rose-600"></i> Exploit Dirty Pipe (CVE-2022-0847)
+            <button onclick="simulate('redis')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
+                <i data-lucide="database" class="w-3.5 h-3.5 text-emerald-600"></i> Redis
             </button>
-            <button onclick="simulate('runc_leak')" class="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition flex items-center gap-2 shadow-sm">
-                <i data-lucide="unlock" class="w-4 h-4 text-amber-600"></i> Exploit runc Breakout (CVE-2024-21626)
+            <button onclick="simulate('cicd')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
+                <i data-lucide="hammer" class="w-3.5 h-3.5 text-slate-600"></i> CI/CD Build
             </button>
-            <button onclick="simulate('cgroup_esc')" class="px-4 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-semibold rounded-lg border border-purple-200 transition flex items-center gap-2 shadow-sm">
-                <i data-lucide="cpu" class="w-4 h-4 text-purple-600"></i> CAP_SYS_ADMIN Escape
+            <button onclick="simulate('dirty_pipe')" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg border border-rose-200 transition flex items-center gap-1.5">
+                <i data-lucide="flame" class="w-3.5 h-3.5 text-rose-600"></i> Dirty Pipe
+            </button>
+            <button onclick="simulate('runc_leak')" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition flex items-center gap-1.5">
+                <i data-lucide="unlock" class="w-3.5 h-3.5 text-amber-600"></i> runc Leak
+            </button>
+            <button onclick="simulate('cgroup_esc')" class="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-semibold rounded-lg border border-purple-200 transition flex items-center gap-1.5">
+                <i data-lucide="cpu" class="w-3.5 h-3.5 text-purple-600"></i> CAP_SYS_ADMIN
+            </button>
+            <button onclick="simulate('docker_sock')" class="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-800 text-xs font-semibold rounded-lg border border-orange-200 transition flex items-center gap-1.5">
+                <i data-lucide="box" class="w-3.5 h-3.5 text-orange-600"></i> Docker Sock
+            </button>
+            <button onclick="simulate('ptrace')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold rounded-lg border border-red-200 transition flex items-center gap-1.5">
+                <i data-lucide="syringe" class="w-3.5 h-3.5 text-red-600"></i> ptrace T1055
             </button>
         </div>
     </header>
 
-    <!-- Top KPI Grid -->
+    <!-- Top KPI Grid (Live values from /api/metrics) -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
         <div class="light-card p-5 rounded-2xl">
             <div class="flex items-center justify-between text-slate-500 text-xs mb-1 font-semibold">
-                <span>KERNEL OVERHEAD</span>
-                <i data-lucide="activity" class="w-4 h-4 text-emerald-600"></i>
+                <span>COLLECTOR MODE</span>
+                <i data-lucide="activity" class="w-4 h-4 text-blue-600"></i>
             </div>
-            <div class="text-2xl font-extrabold text-emerald-600 mono">&lt; 1.85%</div>
-            <p class="text-[11px] text-slate-400 mt-1">In-Kernel eBPF Ring Buffer</p>
+            <div class="text-xl font-extrabold text-slate-900 mono" id="kpi-ebpf-mode">Loading...</div>
+            <p class="text-[11px] text-slate-500 mt-1" id="kpi-ebpf-desc">Checking kernel BTF / ringbuf</p>
         </div>
 
         <div class="light-card p-5 rounded-2xl">
@@ -68,8 +79,8 @@
                 <span>GNN INFERENCE LATENCY</span>
                 <i data-lucide="zap" class="w-4 h-4 text-blue-600"></i>
             </div>
-            <div class="text-2xl font-extrabold text-blue-600 mono" id="kpi-latency">1.90 ms</div>
-            <p class="text-[11px] text-slate-400 mt-1">GraphSAGE Message Passing</p>
+            <div class="text-2xl font-extrabold text-blue-600 mono" id="kpi-latency">-- ms</div>
+            <p class="text-[11px] text-slate-500 mt-1" id="kpi-latency-p95">Mean / P95 across session</p>
         </div>
 
         <div class="light-card p-5 rounded-2xl alert-secure transition-all duration-300" id="card-status">
@@ -83,25 +94,25 @@
 
         <div class="light-card p-5 rounded-2xl">
             <div class="flex items-center justify-between text-slate-500 text-xs mb-1 font-semibold">
-                <span>ZERO-DAY DETECTION RATE</span>
+                <span>MODEL VALIDATION F1</span>
                 <i data-lucide="target" class="w-4 h-4 text-indigo-600"></i>
             </div>
-            <div class="text-2xl font-extrabold text-indigo-600 mono">100.00%</div>
-            <p class="text-[11px] text-slate-400 mt-1">Empirical Benchmark (100 trials)</p>
+            <div class="text-2xl font-extrabold text-indigo-600 mono" id="kpi-val-f1">--</div>
+            <p class="text-[11px] text-slate-500 mt-1" id="kpi-alerts-count">0 alerts generated</p>
         </div>
     </div>
 
-    <!-- Main Grid: Graph + Real-Time Telemetry & MITRE -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- Left: Interactive Provenance DAG (8 cols) -->
+    <!-- Main Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+        <!-- Left: Provenance DAG -->
         <div class="lg:col-span-8 light-card p-6 rounded-2xl flex flex-col">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
                 <div>
                     <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                         <i data-lucide="git-fork" class="w-5 h-5 text-blue-600"></i>
-                        Real-Time System Provenance DAG G<sub>t</sub> = (V<sub>t</sub>, E<sub>t</sub>)
+                        System Provenance DAG G<sub>t</sub> = (V<sub>t</sub>, E<sub>t</sub>, &phi;<sub>V</sub>, &phi;<sub>E</sub>)
                     </h2>
-                    <p class="text-xs text-slate-500">Live causal flow of Processes, Files, Namespaces & Sockets</p>
+                    <p class="text-xs text-slate-500">Live causal flow of Processes, Files, Namespaces &amp; Sockets</p>
                 </div>
                 <div class="flex items-center gap-3 text-xs font-mono font-medium">
                     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-blue-500"></span> Process</span>
@@ -110,35 +121,30 @@
                     <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-600"></span> Host Root</span>
                 </div>
             </div>
-            
             <div id="network-graph" class="flex-grow shadow-inner"></div>
         </div>
 
-        <!-- Right: GNN Risk Gauge & MITRE Containment (4 cols) -->
-        <div class="lg:col-span-4 flex flex-col gap-6">
-            <!-- Breakout Risk Gauge Card -->
+        <!-- Right: Risk Gauge, MITRE & Audit Log -->
+        <div class="lg:col-span-4 flex flex-col gap-5">
             <div class="light-card p-5 rounded-2xl">
                 <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center justify-between">
                     <span>GraphSAGE Breakout Score</span>
                     <span id="risk-badge" class="px-2.5 py-0.5 rounded text-xs mono font-bold bg-slate-100 text-slate-700 border border-slate-200">0.0%</span>
                 </h3>
-                
                 <div class="w-full bg-slate-100 rounded-full h-4 mb-3 overflow-hidden border border-slate-200">
                     <div id="risk-bar" class="bg-emerald-500 h-4 rounded-full transition-all duration-500" style="width: 0%"></div>
                 </div>
-
                 <div class="flex justify-between text-[11px] text-slate-400 mono font-medium">
                     <span>Benign (0.0)</span>
-                    <span>Threshold (0.70)</span>
+                    <span id="threshold-label">Threshold (0.70)</span>
                     <span>Escape (1.0)</span>
                 </div>
             </div>
 
-            <!-- MITRE ATT&CK for Containers Card -->
             <div class="light-card p-5 rounded-2xl">
                 <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
                     <i data-lucide="shield" class="w-4 h-4 text-blue-600"></i>
-                    MITRE ATT&CK Mapping
+                    MITRE ATT&amp;CK for Containers
                 </h3>
                 <div class="space-y-2 text-xs">
                     <div class="flex justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
@@ -150,33 +156,67 @@
                         <span class="font-semibold text-slate-800" id="mitre-tactic">Normal Operations</span>
                     </div>
                     <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                        <span class="text-slate-500 block mb-1 font-medium">Observed Causal Path:</span>
+                        <span class="text-slate-500 block mb-1 font-medium">High-Risk Indicators:</span>
                         <p class="text-slate-700 mono text-[11px]" id="mitre-path">Legitimate microservice syscall pattern.</p>
                     </div>
                 </div>
             </div>
 
-            <!-- Autonomous Kubernetes Mitigation Log -->
             <div class="light-card p-5 rounded-2xl flex-grow flex flex-col">
                 <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
                     <i data-lucide="terminal" class="w-4 h-4 text-purple-600"></i>
-                    Autonomous Containment Audit Log
+                    Backend Mitigation Audit Stream
                 </h3>
-                <div id="mitigation-log" class="bg-slate-900 p-3.5 rounded-xl flex-grow overflow-y-auto max-h-44 mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800 shadow-inner">
-                    <div class="text-emerald-400 font-semibold">[INIT] eBPF-GNN Node Agent listening on /sys/fs/bpf...</div>
-                    <div class="text-slate-400">[INFO] Cluster state synchronized. All pods monitored.</div>
+                <div id="mitigation-log" class="bg-slate-900 p-3.5 rounded-xl flex-grow overflow-y-auto max-h-40 mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800 shadow-inner">
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Scripts -->
+    <!-- Bottom: Live Alerts & Mitigation History Table -->
+    <div class="light-card p-6 rounded-2xl">
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="list-checks" class="w-5 h-5 text-blue-600"></i>
+                Real-Time Alert &amp; Containment Audit History
+            </h2>
+            <button onclick="refreshAlerts()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300">Refresh</button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                    <tr class="border-b border-slate-200 text-slate-500 uppercase tracking-wider">
+                        <th class="py-2 px-3">Pod / Namespace</th>
+                        <th class="py-2 px-3">Scenario</th>
+                        <th class="py-2 px-3">GNN Score</th>
+                        <th class="py-2 px-3">MITRE ID</th>
+                        <th class="py-2 px-3">Policy</th>
+                        <th class="py-2 px-3">Mode</th>
+                        <th class="py-2 px-3">Status</th>
+                        <th class="py-2 px-3">Mitigation Latency</th>
+                    </tr>
+                </thead>
+                <tbody id="alerts-tbody" class="divide-y divide-slate-100 mono">
+                    <tr><td colspan="8" class="py-4 text-center text-slate-400">No anomaly alerts yet. Trigger an exploit scenario above.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <script>
         lucide.createIcons();
-
         let network = null;
         let nodesDataset = new vis.DataSet();
         let edgesDataset = new vis.DataSet();
+
+        function appendLog(text, colorClass) {
+            const logEl = document.getElementById('mitigation-log');
+            const div = document.createElement('div');
+            div.className = colorClass;
+            div.textContent = text;
+            logEl.appendChild(div);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
 
         function initGraph() {
             const container = document.getElementById('network-graph');
@@ -203,29 +243,98 @@
             network = new vis.Network(container, data, options);
         }
 
-        async function simulate(scenario) {
-            const logEl = document.getElementById('mitigation-log');
-            logEl.innerHTML += `<div class="text-cyan-300">[CMD] Triggering scenario: ${scenario}...</div>`;
-
+        async function refreshHealthAndMetrics() {
             try {
-                const res = await fetch(`/api/simulate?scenario=${scenario}`);
+                const [healthRes, metricsRes] = await Promise.all([
+                    fetch('/api/health'),
+                    fetch('/api/metrics')
+                ]);
+                const health = await healthRes.json();
+                const metrics = await metricsRes.json();
+
+                document.getElementById('badge-k8s-mode').textContent = `K8s: ${health.k8s_execution_mode}`;
+                const ebpfSupported = health.ebpf_environment && health.ebpf_environment.supported;
+                document.getElementById('kpi-ebpf-mode').textContent = ebpfSupported ? 'LIVE KERNEL eBPF' : `SIMULATOR (${health.ebpf_environment.os})`;
+                document.getElementById('kpi-ebpf-desc').textContent = ebpfSupported
+                    ? 'Attached to /sys/fs/bpf ringbuf'
+                    : (health.ebpf_environment.reasons[0] || 'Non-Linux host');
+
+                const ckpt = metrics.checkpoint_metrics || {};
+                if (ckpt.f1 !== undefined) {
+                    document.getElementById('kpi-val-f1').textContent = `${(ckpt.f1 * 100).toFixed(1)}%`;
+                } else {
+                    document.getElementById('kpi-val-f1').textContent = 'N/A';
+                }
+                document.getElementById('kpi-alerts-count').textContent =
+                    `${metrics.anomalies_detected} alerts / ${metrics.total_simulations} runs`;
+                if (metrics.mean_latency_ms > 0) {
+                    document.getElementById('kpi-latency-p95').textContent =
+                        `Mean ${metrics.mean_latency_ms.toFixed(2)}ms | P95 ${metrics.p95_latency_ms.toFixed(2)}ms`;
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function refreshAlerts() {
+            try {
+                const res = await fetch('/api/alerts');
+                const data = await res.json();
+                const tbody = document.getElementById('alerts-tbody');
+                tbody.innerHTML = '';
+                if (!data.alerts || data.alerts.length === 0) {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = '<td colspan="8" class="py-4 text-center text-slate-400">No anomaly alerts yet. Trigger an exploit scenario above.</td>';
+                    tbody.appendChild(tr);
+                    return;
+                }
+                data.alerts.slice(0, 15).forEach(a => {
+                    const tr = document.createElement('tr');
+                    const cols = [
+                        `${a.pod_name} (${a.namespace})`,
+                        a.scenario,
+                        `${(a.breakout_score * 100).toFixed(1)}%`,
+                        `${a.mitre_id} - ${a.mitre_name}`,
+                        a.policy,
+                        a.execution_mode,
+                        a.mitigation_status,
+                        `${a.mitigation_latency_ms.toFixed(2)} ms`
+                    ];
+                    cols.forEach((val, idx) => {
+                        const td = document.createElement('td');
+                        td.className = idx === 6 ? 'py-2 px-3 font-bold text-rose-700' : 'py-2 px-3 text-slate-700';
+                        td.textContent = val;
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                });
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        async function simulate(scenario) {
+            appendLog(`[CMD] Evaluating scenario '${scenario}'...`, 'text-cyan-300');
+            try {
+                const res = await fetch(`/api/simulate?scenario=${encodeURIComponent(scenario)}`);
                 const data = await res.json();
                 updateDashboard(data);
+                await Promise.all([refreshHealthAndMetrics(), refreshAlerts()]);
             } catch (err) {
-                console.error("API error:", err);
+                appendLog(`[ERR] API error: ${err}`, 'text-rose-400');
             }
         }
 
         function updateDashboard(data) {
-            // Update KPI & Latency
-            document.getElementById('kpi-latency').innerText = `${data.latency_ms.toFixed(2)} ms`;
+            document.getElementById('badge-telemetry').textContent = `SOURCE: ${data.telemetry_source}`;
+            document.getElementById('kpi-latency').textContent = `${data.latency_ms.toFixed(2)} ms`;
+            document.getElementById('threshold-label').textContent = `Threshold (${data.threshold.toFixed(2)})`;
 
-            // Update Risk Score Bar
             const scorePercent = (data.breakout_score * 100).toFixed(1);
             const riskBar = document.getElementById('risk-bar');
             const riskBadge = document.getElementById('risk-badge');
             riskBar.style.width = `${scorePercent}%`;
-            riskBadge.innerText = `${scorePercent}%`;
+            riskBadge.textContent = `${scorePercent}%`;
 
             const cardStatus = document.getElementById('card-status');
             const textStatus = document.getElementById('text-status');
@@ -235,49 +344,54 @@
             if (data.is_anomalous) {
                 riskBar.className = "bg-rose-600 h-4 rounded-full transition-all duration-500";
                 riskBadge.className = "px-2.5 py-0.5 rounded text-xs mono font-bold bg-rose-100 text-rose-700 border border-rose-300";
-                
+
                 cardStatus.className = "light-card p-5 rounded-2xl alert-escaped transition-all duration-300";
                 textStatus.className = "text-2xl font-extrabold text-rose-700 mono";
-                textStatus.innerText = "ESCAPED!";
-                descStatus.innerText = `Zero-day exploit detected on pod: ${data.pod_name}`;
+                textStatus.textContent = "ESCAPED!";
+                descStatus.textContent = `Breakout detected on pod: ${data.pod_name}`;
                 iconStatus.className = "w-4 h-4 text-rose-600";
-                
-                // Update MITRE Card
-                document.getElementById('mitre-id').innerText = `${data.mitre_id} (${data.mitre_name})`;
-                document.getElementById('mitre-tactic').innerText = "Privilege Escalation / Defense Evasion";
-                document.getElementById('mitre-path').innerText = data.high_risk_entities.join(' -> ') || "Direct Host Namespace Breach";
 
-                // Mitigation Log
-                const logEl = document.getElementById('mitigation-log');
-                logEl.innerHTML += `<div class="text-rose-400 font-bold">[ALERT] Breakout detected! GNN Score: ${scorePercent}%</div>`;
-                logEl.innerHTML += `<div class="text-amber-300">[MITIGATE] NetworkPolicy applied: Drop all traffic for ${data.pod_name}</div>`;
-                logEl.innerHTML += `<div class="text-emerald-400">[CONTAINED] Kube-API evicted and terminated compromised pod.</div>`;
-                logEl.scrollTop = logEl.scrollHeight;
+                document.getElementById('mitre-id').textContent = `${data.mitre_id} (${data.mitre_name})`;
+                document.getElementById('mitre-tactic').textContent = data.mitre_tactic;
+                document.getElementById('mitre-path').textContent =
+                    (data.high_risk_entities && data.high_risk_entities.length > 0)
+                        ? data.high_risk_entities.join(' | ')
+                        : "Anomalous causal subgraph structure";
+
+                if (data.mitigation) {
+                    appendLog(
+                        `[ALERT] ${data.mitre_id} on ${data.pod_name} | Score: ${scorePercent}% | Policy: ${data.mitigation.policy}`,
+                        'text-rose-400 font-bold'
+                    );
+                    data.mitigation.actions_taken.forEach(act => {
+                        appendLog(`[${data.mitigation.status}] ${act}`, 'text-emerald-400');
+                    });
+                }
             } else {
                 riskBar.className = "bg-emerald-500 h-4 rounded-full transition-all duration-500";
                 riskBadge.className = "px-2.5 py-0.5 rounded text-xs mono font-bold bg-slate-100 text-slate-700 border border-slate-200";
-                
+
                 cardStatus.className = "light-card p-5 rounded-2xl alert-secure transition-all duration-300";
                 textStatus.className = "text-2xl font-extrabold text-emerald-700 mono";
-                textStatus.innerText = "SECURE";
-                descStatus.innerText = "Workload within normal bounds";
+                textStatus.textContent = "SECURE";
+                descStatus.textContent = `Pod ${data.pod_name} within normal bounds`;
                 iconStatus.className = "w-4 h-4 text-emerald-600";
 
-                document.getElementById('mitre-id').innerText = "None (Benign)";
-                document.getElementById('mitre-tactic').innerText = "Normal Operations";
-                document.getElementById('mitre-path').innerText = "Legitimate microservice syscall pattern.";
+                document.getElementById('mitre-id').textContent = "None (Benign)";
+                document.getElementById('mitre-tactic').textContent = "Normal Operations";
+                document.getElementById('mitre-path').textContent = "Legitimate container syscall lineage.";
+                appendLog(`[PASS] ${data.pod_name} (${data.scenario}) score=${scorePercent}%`, 'text-slate-400');
             }
 
-            // Render Nodes and Edges on Graph
             nodesDataset.clear();
             edgesDataset.clear();
 
             data.graph.nodes.forEach(n => {
-                let bg = "#0284C7"; // Process (Sky blue)
+                let bg = "#0284C7";
                 let border = "#0369A1";
-                if (n.type === "FILE") { bg = "#D97706"; border = "#B45309"; } // File (Amber)
-                if (n.type === "NAMESPACE") { bg = "#7C3AED"; border = "#6D28D9"; } // Namespace (Purple)
-                if (n.is_host_ns) { bg = "#DC2626"; border = "#B91C1C"; } // Host Root (Red)
+                if (n.type === "FILE") { bg = "#D97706"; border = "#B45309"; }
+                if (n.type === "NAMESPACE") { bg = "#7C3AED"; border = "#6D28D9"; }
+                if (n.is_host_ns) { bg = "#DC2626"; border = "#B91C1C"; }
 
                 nodesDataset.add({
                     id: n.id,
@@ -298,6 +412,7 @@
 
         window.onload = () => {
             initGraph();
+            appendLog('[INIT] eBPF-GNN SOC Dashboard initialized.', 'text-emerald-400 font-semibold');
             simulate('nginx');
         };
     </script>

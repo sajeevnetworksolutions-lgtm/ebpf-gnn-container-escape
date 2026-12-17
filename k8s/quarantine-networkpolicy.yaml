@@ -1,0 +1,14 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ebpf-gnn-default-quarantine
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      security.antigravity.io/quarantine: "true"
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress: []
+  egress: []

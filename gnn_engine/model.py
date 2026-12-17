@@ -1,63 +1,79 @@
 """
 eBPF-GNN: Graph Neural Network Anomaly Engine
-Implements inductive GraphSAGE message passing and graph readout classification.
-Directly implements Equations 2 & 3 from the research synopsis.
+Implements inductive edge-conditioned GraphSAGE message passing and graph readout
+classification per Equations 1, 2, and 3 of the research baseline.
 """
 
+from typing import Optional
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from typing import Optional, Tuple
 
 
 class SAGEConvLayer(nn.Module):
     """
-    Inductive GraphSAGE Neighborhood Message Passing Layer (Eq. 2):
-    h_v^(k) = sigma( W^(k) * CONCAT( h_v^(k-1), AGGREGATE({h_u^(k-1), u in N(v)}) ) )
+    Inductive Edge-Conditioned GraphSAGE Neighborhood Message Passing Layer (Eq. 2):
+    m_{u->v}^(k) = ReLU( W_msg^(k) * CONCAT(h_u^(k-1), phi_E(e_{uv})) )
+    h_v^(k) = sigma( W^(k) * CONCAT(h_v^(k-1), AGGREGATE_k({m_{u->v}^(k), u in N(v)})) )
     """
 
-    def __init__(self, in_features: int, out_features: int, aggregator: str = "mean", bias: bool = True):
-        super(SAGEConvLayer, self).__init__()
+    def __init__(
+        self,
+        in_features: int,
+        out_features: int,
+        edge_dim: int = 10,
+        aggregator: str = "mean",
+        bias: bool = True,
+    ):
+        super().__init__()
         self.in_features = in_features
         self.out_features = out_features
+        self.edge_dim = edge_dim
         self.aggregator = aggregator
 
-        # Linear projection for self + neighborhood concatenation (2 * in_features -> out_features)
+        self.edge_proj = nn.Linear(edge_dim, in_features, bias=False)
         self.lin = nn.Linear(in_features * 2, out_features, bias=bias)
         self.norm = nn.LayerNorm(out_features)
-
         self.reset_parameters()
 
     def reset_parameters(self):
+        nn.init.xavier_uniform_(self.edge_proj.weight)
         nn.init.xavier_uniform_(self.lin.weight)
         if self.lin.bias is not None:
             nn.init.zeros_(self.lin.bias)
 
-    def forward(self, x: torch.Tensor, edge_index: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        x: torch.Tensor,
+        edge_index: torch.Tensor,
+        edge_attr: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
         """
-        x: [N, in_features] - Node feature matrix
-        edge_index: [2, E] - Source and destination node indices
+        x: [N, in_features]
+        edge_index: [2, E]
+        edge_attr: [E, edge_dim] or None
         """
         num_nodes = x.size(0)
-        src, dst = edge_index[0], edge_index[1]
+        if num_nodes == 0:
+            return x.new_zeros((0, self.out_features))
 
-        # Aggregate incoming neighbor messages for each node
-        # Using scatter_add for efficient vectorization
-        neighbor_features = x[src]  # [E, in_features]
-        aggregated = torch.zeros(num_nodes, self.in_features, device=x.device, dtype=x.dtype)
-        degrees = torch.zeros(num_nodes, 1, device=x.device, dtype=x.dtype)
+        if edge_index.numel() == 0:
+            aggregated = x.new_zeros((num_nodes, self.in_features))
+        else:
+            src, dst = edge_index[0], edge_index[1]
+            neighbor_features = x[src]
+            if edge_attr is not None and edge_attr.size(0) == src.size(0):
+                neighbor_features = F.relu(neighbor_features + self.edge_proj(edge_attr))
 
-        aggregated.index_add_(0, dst, neighbor_features)
-        degrees.index_add_(0, dst, torch.ones(src.size(0), 1, device=x.device, dtype=x.dtype))
+            aggregated = x.new_zeros((num_nodes, self.in_features))
+            degrees = x.new_zeros((num_nodes, 1))
+            aggregated.index_add_(0, dst, neighbor_features)
+            degrees.index_add_(0, dst, x.new_ones((src.size(0), 1)))
 
-        # Mean aggregation: normalize by in-degree (with epsilon to avoid div by zero)
-        if self.aggregator == "mean":
-            aggregated = aggregated / torch.clamp(degrees, min=1.0)
+            if self.aggregator == "mean":
+                aggregated = aggregated / torch.clamp(degrees, min=1.0)
 
-        # Concatenate self feature with aggregated neighbor representations: [N, 2 * in_features]
         combined = torch.cat([x, aggregated], dim=1)
-
-        # Project and apply non-linear activation (Eq. 2)
         out = self.lin(combined)
         out = self.norm(out)
         return F.relu(out)
@@ -65,32 +81,31 @@ class SAGEConvLayer(nn.Module):
 
 class GraphSAGEAnomalyDetector(nn.Module):
     """
-    Inductive Temporal Graph Neural Network (TGNN / GraphSAGE)
-    for Provenance Subgraph Anomaly & Escape Detection (Eq. 3).
+    Inductive Temporal/Edge-Conditioned GraphSAGE Anomaly Detector
+    for Provenance Subgraph Breakout Classification (Eq. 2 & Eq. 3).
     """
 
     def __init__(
         self,
         node_in_dim: int = 16,
+        edge_in_dim: int = 10,
         hidden_dim: int = 64,
         num_layers: int = 3,
         dropout: float = 0.1,
     ):
-        super(GraphSAGEAnomalyDetector, self).__init__()
-
+        super().__init__()
+        self.node_in_dim = node_in_dim
+        self.edge_in_dim = edge_in_dim
+        self.hidden_dim = hidden_dim
         self.num_layers = num_layers
         self.dropout = dropout
 
-        # Initial feature projection
         self.input_proj = nn.Linear(node_in_dim, hidden_dim)
-
-        # GraphSAGE Message Passing Convolutional Layers
         self.convs = nn.ModuleList([
-            SAGEConvLayer(hidden_dim, hidden_dim, aggregator="mean")
+            SAGEConvLayer(hidden_dim, hidden_dim, edge_dim=edge_in_dim, aggregator="mean")
             for _ in range(num_layers)
         ])
 
-        # Multi-Layer Perceptron (MLP) Anomaly Decision Head (Eq. 3)
         self.mlp_head = nn.Sequential(
             nn.Linear(hidden_dim * 2, 64),
             nn.ReLU(),
@@ -100,52 +115,52 @@ class GraphSAGEAnomalyDetector(nn.Module):
             nn.Linear(32, 1),
         )
 
+    def forward_logits(
+        self,
+        x: torch.Tensor,
+        edge_index: torch.Tensor,
+        batch: torch.Tensor,
+        edge_attr: Optional[torch.Tensor] = None,
+        num_graphs: Optional[int] = None,
+    ) -> torch.Tensor:
+        if num_graphs is None:
+            num_graphs = int(batch.max().item()) + 1 if batch.numel() > 0 else 1
+
+        if x.size(0) == 0:
+            return x.new_full((num_graphs, 1), -20.0)
+
+        h = F.relu(self.input_proj(x))
+        for conv in self.convs:
+            h_new = conv(h, edge_index, edge_attr=edge_attr)
+            h = h + F.dropout(h_new, p=self.dropout, training=self.training)
+
+        # Vectorized Mean Pooling
+        mean_pool = x.new_zeros((num_graphs, h.size(1)))
+        counts = x.new_zeros((num_graphs, 1))
+        mean_pool.index_add_(0, batch, h)
+        counts.index_add_(0, batch, x.new_ones((batch.size(0), 1)))
+        mean_pool = mean_pool / torch.clamp(counts, min=1.0)
+
+        # Vectorized Max Pooling via scatter_reduce_ (zero Python loops)
+        idx = batch.unsqueeze(1).expand(-1, h.size(1))
+        max_pool = x.new_zeros((num_graphs, h.size(1)))
+        max_pool.scatter_reduce_(0, idx, h, reduce="amax", include_self=False)
+
+        graph_embedding = torch.cat([mean_pool, max_pool], dim=1)
+        return self.mlp_head(graph_embedding)
+
     def forward(
         self,
         x: torch.Tensor,
         edge_index: torch.Tensor,
         batch: torch.Tensor,
+        edge_attr: Optional[torch.Tensor] = None,
         num_graphs: Optional[int] = None,
     ) -> torch.Tensor:
         """
-        x: [N, in_dim] - Node features
-        edge_index: [2, E] - Directed causal edges
-        batch: [N] - Graph membership vector assigning each node to a graph in the batch
-        Returns: [B, 1] - Probability Score(G_sub) in [0, 1]
+        Returns breakout probability Score(G_sub) in [0, 1] (Eq. 3).
         """
-        if num_graphs is None:
-            num_graphs = int(batch.max().item()) + 1 if batch.numel() > 0 else 1
-
-        if x.size(0) == 0:
-            return torch.zeros((num_graphs, 1), device=x.device)
-
-        # Project input features
-        h = F.relu(self.input_proj(x))
-
-        # Iterative message passing (k = 1 to K)
-        for conv in self.convs:
-            h_new = conv(h, edge_index)
-            h = F.dropout(h_new, p=self.dropout, training=self.training)
-
-        # Graph Pooling Readout (Mean + Max pooling combined for structural context)
-        mean_pool = torch.zeros(num_graphs, h.size(1), device=x.device)
-        counts = torch.zeros(num_graphs, 1, device=x.device)
-        mean_pool.index_add_(0, batch, h)
-        counts.index_add_(0, batch, torch.ones(batch.size(0), 1, device=x.device))
-        mean_pool = mean_pool / torch.clamp(counts, min=1.0)
-
-        # Max pooling
-        max_pool = torch.full((num_graphs, h.size(1)), -1e9, device=x.device)
-        for i in range(num_graphs):
-            mask = (batch == i)
-            if mask.sum() > 0:
-                max_pool[i] = h[mask].max(dim=0)[0]
-            else:
-                max_pool[i] = 0.0
-
-        graph_embedding = torch.cat([mean_pool, max_pool], dim=1)  # [B, 2 * hidden_dim]
-
-        # Anomaly Score computation (Eq. 3)
-        logits = self.mlp_head(graph_embedding)
-        score = torch.sigmoid(logits)
-        return score
+        logits = self.forward_logits(
+            x, edge_index, batch, edge_attr=edge_attr, num_graphs=num_graphs
+        )
+        return torch.sigmoid(logits)

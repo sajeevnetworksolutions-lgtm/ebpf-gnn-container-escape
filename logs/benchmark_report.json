@@ -1,0 +1,105 @@
+{
+  "seed": 2026,
+  "checkpoint": "gnn_engine/weights/ebpf_gnn_best.pt",
+  "threshold": 0.7,
+  "trial_accounting": {
+    "trials_per_vector": 100,
+    "attack_vectors": 5,
+    "benign_workloads": 3,
+    "attack_trials": 500,
+    "benign_trials": 300,
+    "total_trials": 800
+  },
+  "classification": {
+    "tp": 500,
+    "fp": 0,
+    "tn": 300,
+    "fn": 0,
+    "detection_rate": 1.0,
+    "precision": 1.0,
+    "f1": 1.0,
+    "far": 0.0
+  },
+  "latency_ms": {
+    "mean": 1.5233411250574136,
+    "p50": 1.3759499961452093,
+    "p95": 2.499790004731039,
+    "p99": 3.4366449956723955,
+    "mitigation_mean": 1.39774980006041,
+    "mitigation_p95": 2.354119999654357
+  },
+  "throughput_subgraphs_per_sec": 656.4517845353323,
+  "e2e_throughput_per_sec": 329.9764825757002,
+  "memory": {
+    "rss_mb": 314.16015625,
+    "tracemalloc_peak_mb": 0.019822120666503906
+  },
+  "mitigation_execution_mode": "simulation_dry_run",
+  "loao_zero_day": {
+    "cap_sys_admin": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "roc_auc": 1.0,
+      "far": 0.0,
+      "tp": 50,
+      "fp": 0,
+      "tn": 134,
+      "fn": 0,
+      "avg_latency_ms": 0.15055923920400624
+    },
+    "dirty_pipe": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "roc_auc": 1.0,
+      "far": 0.0,
+      "tp": 50,
+      "fp": 0,
+      "tn": 134,
+      "fn": 0,
+      "avg_latency_ms": 0.16058532606700243
+    },
+    "docker_sock": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "roc_auc": 1.0,
+      "far": 0.0,
+      "tp": 50,
+      "fp": 0,
+      "tn": 134,
+      "fn": 0,
+      "avg_latency_ms": 0.16674728261062663
+    },
+    "ptrace_inject": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "roc_auc": 1.0,
+      "far": 0.0,
+      "tp": 50,
+      "fp": 0,
+      "tn": 134,
+      "fn": 0,
+      "avg_latency_ms": 0.10354782597974206
+    },
+    "runc_breakout": {
+      "accuracy": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "roc_auc": 1.0,
+      "far": 0.0,
+      "tp": 50,
+      "fp": 0,
+      "tn": 134,
+      "fn": 0,
+      "avg_latency_ms": 0.17396250001658461
+    }
+  }
+}

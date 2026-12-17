@@ -1,12 +1,12 @@
 """
 eBPF-GNN: Dynamic System Provenance Directed Acyclic Graph (DAG) Constructor
-Builds, maintains, and reduces causal provenance graphs from kernel telemetry.
+Builds, maintains, deduplicates, slices, and prunes causal provenance graphs:
+G_t = (V_t, E_t, phi_V, phi_E)
 """
 
-import time
-import numpy as np
+from collections import deque
+from typing import Dict, Optional, Set, Tuple
 import networkx as nx
-from typing import Dict, List, Tuple, Set, Optional
 from daemon.events import SysEvent, EventType
 
 
@@ -23,18 +23,32 @@ class ProvenanceDAG:
     G_t = (V_t, E_t, phi_V, phi_E)
     """
 
-    def __init__(self, time_window_ns: int = 15_000_000_000, host_ns_id: int = 4026531840):
+    def __init__(
+        self,
+        time_window_ns: int = 15_000_000_000,
+        host_ns_id: int = 4026531840,
+        dedup_edges: bool = True,
+        max_seen_cache: int = 50_000,
+    ):
         self.graph = nx.MultiDiGraph()
-        self.time_window_ns = time_window_ns  # 15 seconds window
+        self.time_window_ns = time_window_ns
         self.host_ns_id = host_ns_id
-        self.node_metadata: Dict[str, dict] = {}
+        self.dedup_edges = dedup_edges
+        self.max_seen_cache = max_seen_cache
         self.pid_to_node: Dict[int, str] = {}
+        self._seen_events: Set[Tuple] = set()
+        self.stats = {
+            "events_processed": 0,
+            "duplicates_skipped": 0,
+            "missing_parents": 0,
+            "nodes_pruned": 0,
+        }
 
     def _get_process_node_id(self, pid: int) -> str:
         return f"proc_{pid}"
 
     def _get_file_node_id(self, path: str) -> str:
-        return f"file_{path}"
+        return f"file_{path or '<unknown>'}"
 
     def _get_ns_node_id(self, ns_id: int) -> str:
         return f"ns_{ns_id}"
@@ -42,49 +56,156 @@ class ProvenanceDAG:
     def _get_socket_node_id(self, pid: int, sock_info: str) -> str:
         return f"sock_{pid}_{sock_info}"
 
-    def add_event(self, event: SysEvent):
-        """Processes a kernel event and updates the provenance DAG."""
+    def _upsert_edge(
+        self,
+        src: str,
+        dst: str,
+        event_type: EventType,
+        action: str,
+        timestamp_ns: int,
+        bytes_transferred: int = 0,
+    ):
+        """
+        Adds or aggregates a directed causal edge between src and dst while preserving
+        temporal ordering and preventing cycles between process entities.
+        """
+        # Enforce acyclicity between process-to-process edges
+        if src == dst:
+            return
+        if self.graph.nodes[src].get("entity_type") == EntityType.PROCESS and self.graph.nodes[dst].get("entity_type") == EntityType.PROCESS:
+            if nx.has_path(self.graph, dst, src):
+                return
+
+        if self.dedup_edges and self.graph.has_edge(src, dst):
+            edge_dict = self.graph.get_edge_data(src, dst)
+            for key, edata in edge_dict.items():
+                if edata.get("action") == action:
+                    first_ts = min(edata.get("first_ts_ns", timestamp_ns), timestamp_ns)
+                    last_ts = max(edata.get("timestamp_ns", timestamp_ns), timestamp_ns)
+                    edata["first_ts_ns"] = first_ts
+                    edata["timestamp_ns"] = last_ts
+                    edata["duration_ns"] = max(0, last_ts - first_ts)
+                    edata["bytes"] = edata.get("bytes", 0) + bytes_transferred
+                    edata["count"] = edata.get("count", 1) + 1
+                    return
+
+        self.graph.add_edge(
+            src,
+            dst,
+            event_type=event_type,
+            action=action,
+            first_ts_ns=timestamp_ns,
+            timestamp_ns=timestamp_ns,
+            duration_ns=0,
+            bytes=bytes_transferred,
+            count=1,
+        )
+
+    def add_event(self, event: SysEvent) -> bool:
+        """
+        Processes a kernel/synthetic event and updates the provenance DAG.
+        Returns True if the event modified the graph, False if skipped as an exact duplicate.
+        """
+        sig = (
+            event.timestamp_ns,
+            event.pid,
+            int(event.event_type),
+            event.sub_type,
+            event.target_pid,
+            event.bytes_transferred,
+            event.target_path,
+        )
+        if sig in self._seen_events:
+            self.stats["duplicates_skipped"] += 1
+            return False
+
+        if len(self._seen_events) >= self.max_seen_cache:
+            self._seen_events.clear()
+        self._seen_events.add(sig)
+        self.stats["events_processed"] += 1
+
         proc_node = self._get_process_node_id(event.pid)
-        is_host_ns = (event.mnt_ns_id == self.host_ns_id)
+        is_host_ns = (event.mnt_ns_id == self.host_ns_id and self.host_ns_id != 0) or event.is_host_ns
 
         # 1. Register or update Process entity
         if proc_node not in self.graph:
             self.graph.add_node(
                 proc_node,
                 entity_type=EntityType.PROCESS,
+                pid=event.pid,
+                ppid=event.ppid,
                 comm=event.comm,
                 uid=event.uid,
                 gid=event.gid,
                 cap_effective=event.cap_effective,
                 mnt_ns_id=event.mnt_ns_id,
                 pid_ns_id=event.pid_ns_id,
+                net_ns_id=event.net_ns_id,
                 is_host_ns=is_host_ns,
                 created_ts=event.timestamp_ns,
                 last_active_ts=event.timestamp_ns,
                 pod_name=event.pod_name or "unknown",
+                container_id=event.container_id or "",
             )
             self.pid_to_node[event.pid] = proc_node
         else:
-            self.graph.nodes[proc_node]["last_active_ts"] = event.timestamp_ns
-            self.graph.nodes[proc_node]["cap_effective"] = event.cap_effective
-            self.graph.nodes[proc_node]["mnt_ns_id"] = event.mnt_ns_id
-            self.graph.nodes[proc_node]["is_host_ns"] = is_host_ns
+            node_data = self.graph.nodes[proc_node]
+            node_data["last_active_ts"] = max(node_data.get("last_active_ts", 0), event.timestamp_ns)
+            node_data["uid"] = min(node_data.get("uid", event.uid), event.uid)
+            node_data["cap_effective"] = node_data.get("cap_effective", 0) | event.cap_effective
+            node_data["mnt_ns_id"] = event.mnt_ns_id
+            node_data["is_host_ns"] = node_data.get("is_host_ns", False) or is_host_ns
+            if event.comm:
+                node_data["comm"] = event.comm
 
-        # 2. Track parent-child process relationship (CLONE / FORK)
+        # 2. Track parent-child process ancestry (missing parent handled gracefully)
         if event.ppid > 0 and event.ppid != event.pid:
             parent_node = self._get_process_node_id(event.ppid)
-            if parent_node in self.graph and not self.graph.has_edge(parent_node, proc_node):
-                self.graph.add_edge(
+            if parent_node in self.graph:
+                self._upsert_edge(
                     parent_node,
                     proc_node,
                     event_type=EventType.CLONE,
                     action="CLONE",
                     timestamp_ns=event.timestamp_ns,
-                    bytes=0,
+                    bytes_transferred=0,
                 )
+            else:
+                self.stats["missing_parents"] += 1
 
-        # 3. Handle specific Syscall types
-        if event.event_type == EventType.EXECVE:
+        # 3. Handle syscall event types
+        if event.event_type == EventType.CLONE and event.target_pid > 0 and event.target_pid != event.pid:
+            child_node = self._get_process_node_id(event.target_pid)
+            if child_node not in self.graph:
+                self.graph.add_node(
+                    child_node,
+                    entity_type=EntityType.PROCESS,
+                    pid=event.target_pid,
+                    ppid=event.pid,
+                    comm=event.target_path or event.comm,
+                    uid=event.uid,
+                    gid=event.gid,
+                    cap_effective=event.cap_effective,
+                    mnt_ns_id=event.mnt_ns_id,
+                    pid_ns_id=event.pid_ns_id,
+                    net_ns_id=event.net_ns_id,
+                    is_host_ns=is_host_ns,
+                    created_ts=event.timestamp_ns,
+                    last_active_ts=event.timestamp_ns,
+                    pod_name=event.pod_name or "unknown",
+                    container_id=event.container_id or "",
+                )
+                self.pid_to_node[event.target_pid] = child_node
+            self._upsert_edge(
+                proc_node,
+                child_node,
+                event_type=EventType.CLONE,
+                action="CLONE",
+                timestamp_ns=event.timestamp_ns,
+                bytes_transferred=0,
+            )
+
+        elif event.event_type == EventType.EXECVE:
             bin_node = self._get_file_node_id(event.target_path)
             if bin_node not in self.graph:
                 self.graph.add_node(
@@ -99,13 +220,17 @@ class ProvenanceDAG:
                     cap_effective=0,
                     mnt_ns_id=event.mnt_ns_id,
                 )
-            self.graph.add_edge(
+            else:
+                self.graph.nodes[bin_node]["last_active_ts"] = max(
+                    self.graph.nodes[bin_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
                 proc_node,
                 bin_node,
                 event_type=EventType.EXECVE,
                 action="EXECVE",
                 timestamp_ns=event.timestamp_ns,
-                bytes=0,
+                bytes_transferred=0,
             )
 
         elif event.event_type == EventType.SETNS:
@@ -124,13 +249,17 @@ class ProvenanceDAG:
                     cap_effective=0,
                     mnt_ns_id=target_ns_id,
                 )
-            self.graph.add_edge(
+            else:
+                self.graph.nodes[ns_node]["last_active_ts"] = max(
+                    self.graph.nodes[ns_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
                 proc_node,
                 ns_node,
                 event_type=EventType.SETNS,
                 action="SETNS",
                 timestamp_ns=event.timestamp_ns,
-                bytes=0,
+                bytes_transferred=0,
             )
 
         elif event.event_type == EventType.VFS_WRITE:
@@ -148,13 +277,17 @@ class ProvenanceDAG:
                     cap_effective=0,
                     mnt_ns_id=event.mnt_ns_id,
                 )
-            self.graph.add_edge(
+            else:
+                self.graph.nodes[file_node]["last_active_ts"] = max(
+                    self.graph.nodes[file_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
                 proc_node,
                 file_node,
                 event_type=EventType.VFS_WRITE,
                 action="WRITE",
                 timestamp_ns=event.timestamp_ns,
-                bytes=event.bytes_transferred,
+                bytes_transferred=event.bytes_transferred,
             )
 
         elif event.event_type == EventType.PTRACE:
@@ -163,6 +296,7 @@ class ProvenanceDAG:
                 self.graph.add_node(
                     target_proc_node,
                     entity_type=EntityType.PROCESS,
+                    pid=event.target_pid,
                     comm="host_target",
                     uid=0,
                     gid=0,
@@ -174,13 +308,17 @@ class ProvenanceDAG:
                     last_active_ts=event.timestamp_ns,
                     pod_name="host",
                 )
-            self.graph.add_edge(
+            else:
+                self.graph.nodes[target_proc_node]["last_active_ts"] = max(
+                    self.graph.nodes[target_proc_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
                 proc_node,
                 target_proc_node,
                 event_type=EventType.PTRACE,
                 action="PTRACE_INJECT",
                 timestamp_ns=event.timestamp_ns,
-                bytes=event.bytes_transferred,
+                bytes_transferred=event.bytes_transferred,
             )
 
         elif event.event_type == EventType.SOCK_CREATE:
@@ -189,6 +327,8 @@ class ProvenanceDAG:
                 self.graph.add_node(
                     sock_node,
                     entity_type=EntityType.SOCKET,
+                    path=event.target_path or f"af_{event.sub_type}",
+                    sock_family=event.sub_type,
                     created_ts=event.timestamp_ns,
                     last_active_ts=event.timestamp_ns,
                     is_host_ns=is_host_ns,
@@ -197,65 +337,128 @@ class ProvenanceDAG:
                     cap_effective=0,
                     mnt_ns_id=event.mnt_ns_id,
                 )
-            self.graph.add_edge(
+            else:
+                self.graph.nodes[sock_node]["last_active_ts"] = max(
+                    self.graph.nodes[sock_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
                 proc_node,
                 sock_node,
                 event_type=EventType.SOCK_CREATE,
                 action="SOCK_CREATE",
                 timestamp_ns=event.timestamp_ns,
-                bytes=event.bytes_transferred,
+                bytes_transferred=event.bytes_transferred,
             )
 
-    def extract_causal_subgraph(self, root_pid: int, max_depth: int = 3) -> Optional[nx.MultiDiGraph]:
+        elif event.event_type == EventType.MOUNT:
+            mount_node = self._get_file_node_id(event.target_path)
+            if mount_node not in self.graph:
+                self.graph.add_node(
+                    mount_node,
+                    entity_type=EntityType.FILE,
+                    path=event.target_path,
+                    created_ts=event.timestamp_ns,
+                    last_active_ts=event.timestamp_ns,
+                    is_host_ns=is_host_ns,
+                    uid=0,
+                    gid=0,
+                    cap_effective=0,
+                    mnt_ns_id=event.mnt_ns_id,
+                )
+            else:
+                self.graph.nodes[mount_node]["last_active_ts"] = max(
+                    self.graph.nodes[mount_node].get("last_active_ts", 0), event.timestamp_ns
+                )
+            self._upsert_edge(
+                proc_node,
+                mount_node,
+                event_type=EventType.MOUNT,
+                action="MOUNT",
+                timestamp_ns=event.timestamp_ns,
+                bytes_transferred=0,
+            )
+
+        return True
+
+    def extract_causal_subgraph(
+        self,
+        root_pid: int,
+        max_depth: int = 3,
+        max_nodes: int = 128,
+    ) -> Optional[nx.MultiDiGraph]:
         """
-        Extracts the causal subgraph around a target process (both ancestors and descendants).
+        Extracts a bounded backward+forward causal subgraph around a target process.
+        - Backward slice: walks predecessors up to max_depth and includes direct syscall
+          targets of those causal ancestors.
+        - Forward slice: walks descendants up to max_depth.
         """
         root_node = self._get_process_node_id(root_pid)
         if root_node not in self.graph:
             return None
 
-        # Gather ego network (2-hop neighborhood in directed sense)
         subgraph_nodes: Set[str] = {root_node}
+        ancestors: Set[str] = set()
 
-        # Ancestors (causal provenance / what led to this)
-        ancestors = set()
-        try:
-            ancestors = nx.ancestors(self.graph, root_node)
-            subgraph_nodes.update(ancestors)
-        except Exception:
-            pass
+        # Bounded backward BFS (ancestors)
+        q_back = deque([(root_node, 0)])
+        while q_back and len(subgraph_nodes) < max_nodes:
+            curr, depth = q_back.popleft()
+            if depth >= max_depth:
+                continue
+            for pred in self.graph.predecessors(curr):
+                if pred not in subgraph_nodes:
+                    subgraph_nodes.add(pred)
+                    ancestors.add(pred)
+                    q_back.append((pred, depth + 1))
 
-        # Actions performed by causal ancestors (e.g. parent wrote to sensitive file or swapped namespace)
-        for anc in ancestors:
+        # Include direct syscall artifacts performed by causal ancestors
+        for anc in list(ancestors):
             for succ in self.graph.successors(anc):
+                if len(subgraph_nodes) >= max_nodes:
+                    break
                 subgraph_nodes.add(succ)
 
-        # Descendants (consequences / forward execution)
-        try:
-            descendants = nx.descendants(self.graph, root_node)
-            subgraph_nodes.update(descendants)
-        except Exception:
-            pass
+        # Bounded forward BFS (descendants)
+        q_fwd = deque([(root_node, 0)])
+        visited_fwd = {root_node}
+        while q_fwd and len(subgraph_nodes) < max_nodes:
+            curr, depth = q_fwd.popleft()
+            if depth >= max_depth:
+                continue
+            for succ in self.graph.successors(curr):
+                subgraph_nodes.add(succ)
+                if succ not in visited_fwd:
+                    visited_fwd.add(succ)
+                    q_fwd.append((succ, depth + 1))
 
-        # Immediate neighbors
-        for succ in self.graph.successors(root_node):
-            subgraph_nodes.add(succ)
-        for pred in self.graph.predecessors(root_node):
-            subgraph_nodes.add(pred)
+        return self.graph.subgraph(subgraph_nodes).copy()
 
-        subgraph = self.graph.subgraph(subgraph_nodes).copy()
-        return subgraph
-
-    def prune_stale_nodes(self, current_ts_ns: int):
-        """Discards nodes inactive beyond the sliding time window."""
+    def prune_stale_nodes(self, current_ts_ns: int) -> int:
+        """
+        Discards nodes inactive beyond the sliding time window and removes orphan
+        non-process artifacts. Returns the number of pruned nodes.
+        """
         cutoff = current_ts_ns - self.time_window_ns
         stale_nodes = [
             n for n, data in self.graph.nodes(data=True)
             if data.get("last_active_ts", 0) < cutoff
         ]
-        self.graph.remove_nodes_from(stale_nodes)
-        # Clean lookup dictionary
+        if stale_nodes:
+            self.graph.remove_nodes_from(stale_nodes)
+
+        # Remove isolated non-process nodes (files/sockets left orphaned after process pruning)
+        orphan_artifacts = [
+            n for n, data in self.graph.nodes(data=True)
+            if data.get("entity_type") != EntityType.PROCESS and self.graph.degree(n) == 0
+        ]
+        if orphan_artifacts:
+            self.graph.remove_nodes_from(orphan_artifacts)
+
+        total_pruned = len(stale_nodes) + len(orphan_artifacts)
+        self.stats["nodes_pruned"] += total_pruned
+
         self.pid_to_node = {
             pid: node for pid, node in self.pid_to_node.items()
             if node in self.graph
         }
+        return total_pruned
