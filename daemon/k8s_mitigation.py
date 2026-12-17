@@ -2,17 +2,18 @@
 eBPF-GNN: Kubernetes Mitigation Controller & MITRE ATT&CK Threat Mapper
 Supports:
 - Threat classification mapped to MITRE ATT&CK for Containers (T1611, T1610, T1055, T1068)
-- Score- & tactic-driven policy selection (QUARANTINE_AND_EVICT, QUARANTINE_ISOLATE, ALERT_ONLY)
-- Kubernetes CoreV1 + NetworkingV1 API integration (with timeout & failure handling)
+- Severity & policy selection (QUARANTINE_AND_EVICT, QUARANTINE_ISOLATE, ALERT_ONLY)
+- Pod-scoped NetworkPolicy isolation (prevents impact on unrelated pods)
+- Kubernetes CoreV1 + NetworkingV1 API integration with timeout & transient retry handling
+- Protected namespace safeguards (kube-system, kube-public, kube-node-lease)
 - Rollback / unquarantine for isolated pods
 - Persistent structured JSONL audit trail
-- Explicit execution_mode reporting ("kubernetes_cluster", "mock_k8s_api", or "simulation_dry_run")
 """
 
 import json
 import os
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
@@ -71,6 +72,8 @@ class K8sMitigationController:
         dry_run: bool = False,
         audit_log_path: str = "logs/mitigation_audit.jsonl",
         api_timeout_seconds: float = 3.0,
+        max_retries: int = 2,
+        retry_backoff_seconds: float = 0.01,
         k8s_core_api: Any = None,
         k8s_net_api: Any = None,
         verbose: bool = True,
@@ -78,6 +81,8 @@ class K8sMitigationController:
         self.dry_run = dry_run
         self.audit_log_path = audit_log_path
         self.api_timeout_seconds = api_timeout_seconds
+        self.max_retries = max_retries
+        self.retry_backoff_seconds = retry_backoff_seconds
         self.verbose = verbose
         self.k8s_client = k8s_core_api
         self.net_client = k8s_net_api
@@ -154,13 +159,21 @@ class K8sMitigationController:
 
     def select_policy(self, mitre_info: MitreThreatInfo, breakout_score: float) -> MitigationPolicy:
         """Selects automated response posture based on GNN confidence and MITRE tactic."""
-        if breakout_score >= 0.90 or mitre_info.technique_id in {"T1611", "T1055"} and breakout_score >= 0.80:
+        if breakout_score >= 0.90 or (mitre_info.technique_id in {"T1611", "T1055"} and breakout_score >= 0.80):
             return MitigationPolicy.QUARANTINE_AND_EVICT
         if breakout_score >= 0.70:
             return MitigationPolicy.QUARANTINE_ISOLATE
         return MitigationPolicy.ALERT_ONLY
 
+    def _map_severity(self, policy: MitigationPolicy) -> str:
+        if policy == MitigationPolicy.QUARANTINE_AND_EVICT:
+            return "CRITICAL"
+        if policy == MitigationPolicy.QUARANTINE_ISOLATE:
+            return "HIGH"
+        return "MEDIUM"
+
     def _build_quarantine_network_policy(self, pod_name: str, namespace: str) -> Dict[str, Any]:
+        """Builds a pod-specific deny-all NetworkPolicy that does not match unrelated workloads."""
         return {
             "apiVersion": "networking.k8s.io/v1",
             "kind": "NetworkPolicy",
@@ -171,13 +184,36 @@ class K8sMitigationController:
             },
             "spec": {
                 "podSelector": {
-                    "matchLabels": {"security.antigravity.io/quarantine": "true"}
+                    "matchLabels": {
+                        "security.antigravity.io/quarantine": "true",
+                        "security.antigravity.io/quarantine-pod": pod_name,
+                    }
                 },
                 "policyTypes": ["Ingress", "Egress"],
                 "ingress": [],
                 "egress": [],
             },
         }
+
+    def _call_with_retry(self, fn: Callable[[], Any]) -> int:
+        """
+        Executes a Kubernetes API operation with bounded transient retries.
+        TimeoutError is never retried so timeout bounds remain deterministic.
+        Returns the number of retry attempts performed.
+        """
+        attempts = 0
+        while True:
+            try:
+                fn()
+                return attempts
+            except TimeoutError:
+                raise
+            except Exception:
+                if attempts >= self.max_retries:
+                    raise
+                attempts += 1
+                if self.retry_backoff_seconds > 0:
+                    time.sleep(self.retry_backoff_seconds * attempts)
 
     def _write_audit_record(self, record: Dict[str, Any]):
         self.audit_history.append(record)
@@ -196,6 +232,7 @@ class K8sMitigationController:
         breakout_score: float = 0.95,
         policy_override: Optional[MitigationPolicy] = None,
         allow_protected_namespace: bool = False,
+        container_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes end-to-end containment and times the FULL pipeline:
@@ -204,11 +241,13 @@ class K8sMitigationController:
         start_ts = time.perf_counter()
         mitre_info = self.classify_mitre_threat(subgraph)
         policy = policy_override or self.select_policy(mitre_info, breakout_score)
+        severity = self._map_severity(policy)
 
         actions_taken: List[str] = []
         status = "MITIGATED"
         error_msg: Optional[str] = None
         rollback_supported = policy == MitigationPolicy.QUARANTINE_ISOLATE
+        retry_attempts = 0
 
         if namespace in self.PROTECTED_NAMESPACES and not allow_protected_namespace:
             status = "BLOCKED_PROTECTED_NAMESPACE"
@@ -217,32 +256,45 @@ class K8sMitigationController:
             rollback_supported = False
         elif policy == MitigationPolicy.ALERT_ONLY:
             status = "ALERT_LOGGED"
-            actions_taken.append("Recorded anomaly in audit log (below containment threshold)")
+            actions_taken.append("Recorded anomaly in audit log (non-destructive ALERT_ONLY policy)")
         elif not self.dry_run and self.k8s_client is not None:
             try:
-                self.k8s_client.patch_namespaced_pod(
-                    name=pod_name,
-                    namespace=namespace,
-                    body={"metadata": {"labels": {"security.antigravity.io/quarantine": "true"}}},
-                    _request_timeout=self.api_timeout_seconds,
+                retry_attempts += self._call_with_retry(
+                    lambda: self.k8s_client.patch_namespaced_pod(
+                        name=pod_name,
+                        namespace=namespace,
+                        body={
+                            "metadata": {
+                                "labels": {
+                                    "security.antigravity.io/quarantine": "true",
+                                    "security.antigravity.io/quarantine-pod": pod_name,
+                                }
+                            }
+                        },
+                        _request_timeout=self.api_timeout_seconds,
+                    )
                 )
-                actions_taken.append("Patched pod with quarantine label")
+                actions_taken.append(f"Patched pod '{pod_name}' with pod-scoped quarantine labels")
 
                 if self.net_client is not None:
                     np_body = self._build_quarantine_network_policy(pod_name, namespace)
-                    self.net_client.create_namespaced_network_policy(
-                        namespace=namespace,
-                        body=np_body,
-                        _request_timeout=self.api_timeout_seconds,
+                    retry_attempts += self._call_with_retry(
+                        lambda: self.net_client.create_namespaced_network_policy(
+                            namespace=namespace,
+                            body=np_body,
+                            _request_timeout=self.api_timeout_seconds,
+                        )
                     )
                     actions_taken.append(f"Created deny-all NetworkPolicy ebpf-gnn-quarantine-{pod_name}")
 
                 if policy == MitigationPolicy.QUARANTINE_AND_EVICT:
-                    self.k8s_client.delete_namespaced_pod(
-                        name=pod_name,
-                        namespace=namespace,
-                        grace_period_seconds=0,
-                        _request_timeout=self.api_timeout_seconds,
+                    retry_attempts += self._call_with_retry(
+                        lambda: self.k8s_client.delete_namespaced_pod(
+                            name=pod_name,
+                            namespace=namespace,
+                            grace_period_seconds=0,
+                            _request_timeout=self.api_timeout_seconds,
+                        )
                     )
                     actions_taken.append("Evicted & Deleted Compromised Pod via Kube-API (GracePeriod=0s)")
                     rollback_supported = False
@@ -255,7 +307,7 @@ class K8sMitigationController:
                 error_msg = f"Kubernetes API error: {exc}"
                 actions_taken.append(error_msg)
         else:
-            actions_taken.append("Applied NetworkPolicy Quarantine (All Ingress/Egress Dropped)")
+            actions_taken.append(f"Applied Pod-Scoped NetworkPolicy Quarantine for '{pod_name}' (All Ingress/Egress Dropped)")
             if policy == MitigationPolicy.QUARANTINE_AND_EVICT:
                 actions_taken.append("SIGKILL Process Group & Cgroup Subsystem Freeze")
                 actions_taken.append("Pod Evicted & Deleted via Kube-API (GracePeriod=0s)")
@@ -266,20 +318,22 @@ class K8sMitigationController:
         record_base = {
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "status": status,
+            "severity": severity,
             "execution_mode": self.execution_mode,
             "policy": policy.value,
             "pod_name": pod_name,
             "namespace": namespace,
+            "container_id": container_id or "",
             "mitre_id": mitre_info.technique_id,
             "mitre_name": mitre_info.technique_name,
             "mitre_tactic": mitre_info.tactic,
             "breakout_score": float(breakout_score),
+            "retry_attempts": retry_attempts,
             "actions_taken": actions_taken,
             "error": error_msg,
             "rollback_supported": rollback_supported,
         }
 
-        # Persist audit log first, then capture true end-to-end duration
         self._write_audit_record(record_base)
         total_latency_ms = (time.perf_counter() - start_ts) * 1000.0
         record_base["mitigation_latency_ms"] = total_latency_ms
@@ -288,7 +342,7 @@ class K8sMitigationController:
             print("\n" + "=" * 70)
             print(f"[ALERT] CONTAINER ESCAPE RESPONSE ({status} | mode={self.execution_mode})")
             print(f"   Target Pod     : {pod_name} (Namespace: {namespace})")
-            print(f"   Policy         : {policy.value}")
+            print(f"   Policy / Sev   : {policy.value} ({severity})")
             print(f"   Breakout Score : {breakout_score * 100:.2f}% (GNN Confidence)")
             print(f"   MITRE ID       : {mitre_info.technique_id} - {mitre_info.technique_name}")
             print(f"   End-to-End Lat : {total_latency_ms:.3f} ms")
@@ -300,27 +354,39 @@ class K8sMitigationController:
 
     def rollback_mitigation(self, pod_name: str, namespace: str = "default") -> Dict[str, Any]:
         """
-        Removes quarantine label and deny-all NetworkPolicy for an isolated (non-evicted) pod.
+        Removes quarantine labels and deny-all NetworkPolicy for an isolated (non-evicted) pod.
         """
         start_ts = time.perf_counter()
         actions: List[str] = []
         status = "ROLLED_BACK"
         error_msg: Optional[str] = None
+        retry_attempts = 0
 
         if not self.dry_run and self.k8s_client is not None:
             try:
-                self.k8s_client.patch_namespaced_pod(
-                    name=pod_name,
-                    namespace=namespace,
-                    body={"metadata": {"labels": {"security.antigravity.io/quarantine": None}}},
-                    _request_timeout=self.api_timeout_seconds,
-                )
-                actions.append("Removed quarantine label from pod")
-                if self.net_client is not None:
-                    self.net_client.delete_namespaced_network_policy(
-                        name=f"ebpf-gnn-quarantine-{pod_name}",
+                retry_attempts += self._call_with_retry(
+                    lambda: self.k8s_client.patch_namespaced_pod(
+                        name=pod_name,
                         namespace=namespace,
+                        body={
+                            "metadata": {
+                                "labels": {
+                                    "security.antigravity.io/quarantine": None,
+                                    "security.antigravity.io/quarantine-pod": None,
+                                }
+                            }
+                        },
                         _request_timeout=self.api_timeout_seconds,
+                    )
+                )
+                actions.append("Removed quarantine labels from pod")
+                if self.net_client is not None:
+                    retry_attempts += self._call_with_retry(
+                        lambda: self.net_client.delete_namespaced_network_policy(
+                            name=f"ebpf-gnn-quarantine-{pod_name}",
+                            namespace=namespace,
+                            _request_timeout=self.api_timeout_seconds,
+                        )
                     )
                     actions.append(f"Deleted NetworkPolicy ebpf-gnn-quarantine-{pod_name}")
             except Exception as exc:
@@ -328,7 +394,7 @@ class K8sMitigationController:
                 error_msg = str(exc)
                 actions.append(f"Rollback error: {exc}")
         else:
-            actions.append("Removed quarantine label from pod (simulation)")
+            actions.append("Removed quarantine labels from pod (simulation)")
             actions.append(f"Deleted NetworkPolicy ebpf-gnn-quarantine-{pod_name} (simulation)")
 
         record = {
@@ -337,6 +403,7 @@ class K8sMitigationController:
             "execution_mode": self.execution_mode,
             "pod_name": pod_name,
             "namespace": namespace,
+            "retry_attempts": retry_attempts,
             "actions_taken": actions,
             "error": error_msg,
             "mitigation_latency_ms": (time.perf_counter() - start_ts) * 1000.0,

@@ -300,7 +300,9 @@ class TestComprehensiveEbpfGnn(unittest.TestCase):
         self.assertEqual(mitigation_result["status"], "MITIGATED")
         self.assertEqual(mitigation_result["mitre_id"], "T1068")
         self.assertEqual(mitigation_result["pod_name"], "vulnerable-web-pod")
-        self.assertIn("Applied NetworkPolicy Quarantine (All Ingress/Egress Dropped)", mitigation_result["actions_taken"])
+        self.assertTrue(
+            any("NetworkPolicy Quarantine" in act and "vulnerable-web-pod" in act for act in mitigation_result["actions_taken"])
+        )
         self.assertLess(duration_ms, 25.0, f"Mitigation orchestration must complete in < 25ms (took {duration_ms:.2f}ms)")
 
     # -------------------------------------------------------------

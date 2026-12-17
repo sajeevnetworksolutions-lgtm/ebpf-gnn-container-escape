@@ -1,0 +1,17 @@
+{
+  "subgraphs_scored_in_stream": 200,
+  "stream_inference_mean_ms": 0.769,
+  "stream_inference_p95_ms": 0.93,
+  "large_500_event_batch_ms": 31.674,
+  "concurrent_api_requests": 160,
+  "concurrent_workers": 16,
+  "concurrent_api_errors": 0,
+  "concurrent_api_mean_ms": 29.114,
+  "concurrent_api_p95_ms": 47.907,
+  "concurrent_api_p99_ms": 49.063,
+  "sustained_api_throughput_req_per_sec": 519.2,
+  "rss_start_mb": 238.09,
+  "rss_end_mb": 239.91,
+  "rss_delta_mb": 1.82,
+  "process_cpu_percent": 105.7
+}

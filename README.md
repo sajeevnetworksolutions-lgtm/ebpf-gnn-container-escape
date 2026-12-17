@@ -7,7 +7,7 @@
 
 An in-kernel, provenance-driven detection and autonomous mitigation framework for Kubernetes clusters. `eBPF-GNN` pairs Linux eBPF CO-RE kernel probes (`libbpf` ring buffer) with a streaming **System Provenance Directed Acyclic Graph (DAG)** and an inductive **Edge-Conditioned GraphSAGE** model to detect container escape and privilege escalation subgraphs in **sub-5 ms** latency and trigger **MITRE ATT&CK**-mapped Kubernetes containment.
 
-> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md) and [docs/FINAL_INDEPENDENT_AUDIT.md](docs/FINAL_INDEPENDENT_AUDIT.md).
+> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md), [docs/FINAL_INDEPENDENT_AUDIT.md](docs/FINAL_INDEPENDENT_AUDIT.md), and [docs/COMPLETE_SYSTEM_TEST_REPORT.md](docs/COMPLETE_SYSTEM_TEST_REPORT.md).
 
 ---
 
@@ -64,7 +64,7 @@ python daemon/dataset_corpus.py
 # 2. Train GraphSAGE model (leakage-free signature split)
 python main.py train --epochs 30 --seed 42
 
-# 3. Run full test suite (35 unit & integration tests)
+# 3. Run full test suite (40 unit, integration, API & stress tests)
 python -m pytest -v
 
 # 4. Run 800-trial empirical benchmark + LOAO zero-day evaluation
@@ -112,11 +112,12 @@ ebpf-gnn/
 ├── data/                       # Deterministic Corpus (JSON + PyTorch Tensors)
 │   ├── provenance_corpus.json
 │   └── benchmark_dataset.pt
-├── docs/                       # Research Baseline, Validation & Independent Audit Reports
+├── docs/                       # Research Baseline, Validation & Audit Reports
 │   ├── RESEARCH_BASELINE.md
 │   ├── VALIDATION_REPORT.md
-│   └── FINAL_INDEPENDENT_AUDIT.md
-├── tests/                      # Complete Pytest/Unittest Suite (35 tests)
+│   ├── FINAL_INDEPENDENT_AUDIT.md
+│   └── COMPLETE_SYSTEM_TEST_REPORT.md
+├── tests/                      # Complete Pytest/Unittest Suite (40 tests)
 ├── benchmark.py
 ├── main.py
 └── requirements.txt

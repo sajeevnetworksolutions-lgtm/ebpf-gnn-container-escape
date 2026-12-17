@@ -6,12 +6,15 @@ threat classification, autonomous Kubernetes mitigation, and telemetry metrics.
 Security controls:
 - Binds to loopback (127.0.0.1) by default
 - Enforces 1 MiB request payload limit (413 Payload Too Large)
-- Enforces RFC 1123 validation on pod_name / namespace and max event batch size (500)
+- Enforces RFC 1123 validation on pod_name/namespace, hex validation on container_id,
+  and max event batch size (500)
+- Per-client sliding-window rate limiter on mutating POST endpoints (429 Too Many Requests)
 - Supports Bearer token authentication (EBPF_GNN_API_TOKEN) on mutating endpoints
 - Loads PyTorch checkpoints safely with weights_only=True
 - Attaches security response headers (nosniff, DENY framing, no-referrer)
 """
 
+from collections import deque
 from datetime import datetime, timezone
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +24,7 @@ import re
 import threading
 import time
 import urllib.parse
-from typing import Any, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional
 import numpy as np
 import torch
 
@@ -38,6 +41,7 @@ PORT = 8080
 MAX_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_EVENTS_PER_BATCH = 500
 K8S_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
@@ -48,6 +52,10 @@ CORPUS_JSON_PATH = os.path.join(ROOT_DIR, "data", "provenance_corpus.json")
 
 def is_valid_k8s_name(value: Any) -> bool:
     return isinstance(value, str) and bool(K8S_NAME_RE.match(value))
+
+
+def is_valid_container_id(value: Any) -> bool:
+    return isinstance(value, str) and bool(CONTAINER_ID_RE.match(value))
 
 
 class PayloadTooLargeError(ValueError):
@@ -73,6 +81,9 @@ class SocRuntimeState:
         self.total_events_ingested = 0
         self.anomalies_detected = 0
         self.checkpoint_metrics = self._load_checkpoint_metrics()
+        self.rate_limit_window_s = 10.0
+        self.rate_limit_max_requests = int(os.environ.get("EBPF_GNN_RATE_LIMIT", "1000"))
+        self._rate_buckets: Dict[str, Deque[float]] = {}
 
     def _load_checkpoint_metrics(self) -> Dict[str, Any]:
         if os.path.exists(CHECKPOINT_PATH):
@@ -83,7 +94,24 @@ class SocRuntimeState:
                 return {}
         return {}
 
+    def check_rate_limit(self, client_ip: str) -> bool:
+        limit = int(os.environ.get("EBPF_GNN_RATE_LIMIT", str(self.rate_limit_max_requests)))
+        if limit <= 0:
+            return True
+        now = time.monotonic()
+        with self.lock:
+            q = self._rate_buckets.setdefault(client_ip, deque())
+            cutoff = now - self.rate_limit_window_s
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            return True
+
     def format_graph(self, subgraph) -> Dict[str, List[Dict[str, Any]]]:
+        if subgraph is None:
+            return {"nodes": [], "edges": []}
         nodes_data = []
         for n, d in subgraph.nodes(data=True):
             label = d.get("comm", "") or d.get("path", "") or str(n)
@@ -123,9 +151,14 @@ class SocRuntimeState:
     ) -> Dict[str, Any]:
         with self.lock:
             dag = self.live_dag if persistent_dag else ProvenanceDAG()
+            added_count = 0
+            duplicate_count = 0
             for e in events:
-                dag.add_event(e)
-            self.total_events_ingested += len(events)
+                if dag.add_event(e):
+                    added_count += 1
+                else:
+                    duplicate_count += 1
+            self.total_events_ingested += added_count
             self.total_simulations += 1
 
             root_pid = events[-1].pid
@@ -145,6 +178,7 @@ class SocRuntimeState:
                     namespace=namespace,
                     subgraph=subgraph,
                     breakout_score=inference_res["breakout_score"],
+                    container_id=events[-1].container_id,
                 )
                 alert_entry = {
                     "id": len(self.alerts) + 1,
@@ -152,10 +186,12 @@ class SocRuntimeState:
                     "scenario": scenario,
                     "pod_name": pod_name,
                     "namespace": namespace,
+                    "container_id": events[-1].container_id or "",
                     "breakout_score": inference_res["breakout_score"],
                     "mitre_id": mitre_info.technique_id,
                     "mitre_name": mitre_info.technique_name,
                     "mitre_tactic": mitre_info.tactic,
+                    "severity": mitigation_res["severity"],
                     "mitigation_status": mitigation_res["status"],
                     "policy": mitigation_res["policy"],
                     "execution_mode": mitigation_res["execution_mode"],
@@ -173,6 +209,9 @@ class SocRuntimeState:
                 "namespace": namespace,
                 "telemetry_source": telemetry_source,
                 "execution_mode": self.mitigator.execution_mode,
+                "events_received": len(events),
+                "events_added": added_count,
+                "duplicates_skipped": duplicate_count,
                 "breakout_score": inference_res["breakout_score"],
                 "is_anomalous": inference_res["is_anomalous"],
                 "threshold": self.engine.threshold,
@@ -215,12 +254,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
         supplied = auth_header[7:]
         return hmac.compare_digest(supplied, configured_token)
 
+    def _drain_request_body(self, max_drain: int = 4 * MAX_BODY_BYTES):
+        """Drains modest unread POST bodies so TCP clients read 401/413/429 cleanly without RST."""
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except (TypeError, ValueError):
+            length = 0
+        if 0 < length <= max_drain:
+            remaining = length
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        self.close_connection = True
+
     def _read_json_body(self) -> Dict[str, Any]:
         raw_len = self.headers.get("Content-Length", "0")
         length = int(raw_len)
         if length < 0:
             raise ValueError("Negative Content-Length")
         if length > MAX_BODY_BYTES:
+            self._drain_request_body()
             raise PayloadTooLargeError(f"Payload size {length} exceeds {MAX_BODY_BYTES} bytes limit")
         if length == 0:
             return {}
@@ -326,7 +381,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if not self._is_authorized():
+            self._drain_request_body()
             self._send_json(401, {"error": "Unauthorized: valid Bearer token required"})
+            return
+
+        client_ip = self.client_address[0] if self.client_address else "unknown"
+        if not STATE.check_rate_limit(client_ip):
+            self._drain_request_body()
+            self._send_json(429, {"error": "Rate limit exceeded; slow down mutating requests"})
             return
 
         try:
@@ -359,7 +421,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     except ValueError:
                         self._send_json(400, {"error": f"Invalid policy '{policy_name}'"})
                         return
-                    score = float(body.get("breakout_score", 0.95))
+                    try:
+                        score = float(body.get("breakout_score", 0.95))
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "breakout_score must be a numeric value in [0.0, 1.0]"})
+                        return
+                    if not (0.0 <= score <= 1.0):
+                        self._send_json(400, {"error": "breakout_score must be between 0.0 and 1.0"})
+                        return
                     result = STATE.mitigator.execute_mitigation(
                         pod_name=pod_name,
                         namespace=namespace,
@@ -382,30 +451,46 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
                 self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
                 return
+
+            container_id = body.get("container_id")
+            if container_id is not None and not is_valid_container_id(container_id):
+                self._send_json(400, {"error": "container_id must be a 12-64 char lowercase hex string"})
+                return
+
             try:
-                sys_events = [
-                    SysEvent(
-                        timestamp_ns=int(ev.get("timestamp_ns", time.time_ns())),
-                        pid=int(ev["pid"]),
-                        tgid=int(ev.get("tgid", ev["pid"])),
-                        ppid=int(ev.get("ppid", 1)),
-                        uid=int(ev.get("uid", 1000)),
-                        gid=int(ev.get("gid", 1000)),
-                        cap_effective=int(ev.get("cap_effective", 0)),
-                        mnt_ns_id=int(ev.get("mnt_ns_id", 4026532001)),
-                        pid_ns_id=int(ev.get("pid_ns_id", 4026532001)),
-                        net_ns_id=int(ev.get("net_ns_id", 4026532001)),
-                        event_type=EventType(int(ev["event_type"])),
-                        sub_type=int(ev.get("sub_type", 0)),
-                        target_pid=int(ev.get("target_pid", 0)),
-                        bytes_transferred=int(ev.get("bytes_transferred", 0)),
-                        comm=str(ev.get("comm", "proc"))[:16],
-                        target_path=str(ev.get("target_path", ""))[:128],
-                        pod_name=pod_name,
-                        telemetry_source=str(ev.get("telemetry_source", "api_ingest")),
+                sys_events = []
+                for ev in raw_events:
+                    if not isinstance(ev, dict):
+                        raise TypeError("each event must be a JSON object")
+                    ev_cid = ev.get("container_id", container_id)
+                    if ev_cid is not None and not is_valid_container_id(ev_cid):
+                        raise ValueError("event container_id must be 12-64 lowercase hex chars")
+                    ev_type_val = int(ev["event_type"])
+                    if ev_type_val not in EventType._value2member_map_:
+                        raise ValueError(f"unsupported event_type {ev_type_val}")
+                    sys_events.append(
+                        SysEvent(
+                            timestamp_ns=int(ev.get("timestamp_ns", time.time_ns())),
+                            pid=int(ev["pid"]),
+                            tgid=int(ev.get("tgid", ev["pid"])),
+                            ppid=int(ev.get("ppid", 1)),
+                            uid=int(ev.get("uid", 1000)),
+                            gid=int(ev.get("gid", 1000)),
+                            cap_effective=int(ev.get("cap_effective", 0)),
+                            mnt_ns_id=int(ev.get("mnt_ns_id", 4026532001)),
+                            pid_ns_id=int(ev.get("pid_ns_id", 4026532001)),
+                            net_ns_id=int(ev.get("net_ns_id", 4026532001)),
+                            event_type=EventType(ev_type_val),
+                            sub_type=int(ev.get("sub_type", 0)),
+                            target_pid=int(ev.get("target_pid", 0)),
+                            bytes_transferred=int(ev.get("bytes_transferred", 0)),
+                            comm=str(ev.get("comm", "proc"))[:16],
+                            target_path=str(ev.get("target_path", ""))[:128],
+                            container_id=ev_cid,
+                            pod_name=pod_name,
+                            telemetry_source=str(ev.get("telemetry_source", "api_ingest")),
+                        )
                     )
-                    for ev in raw_events
-                ]
             except (KeyError, ValueError, TypeError) as exc:
                 self._send_json(400, {"error": f"Invalid event payload: {exc}"})
                 return
@@ -422,8 +507,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
+class ConcurrentSocHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer configured with larger accept backlog for concurrent SOC load."""
+
+    request_queue_size = 128
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def create_server(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), DashboardHandler)
+    return ConcurrentSocHTTPServer((host, port), DashboardHandler)
 
 
 def run_dashboard_server(host: str = HOST, port: int = PORT):

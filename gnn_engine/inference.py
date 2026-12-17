@@ -64,7 +64,7 @@ class BreakoutInferenceEngine:
         Runs real-time inference on a single causal subgraph:
         Returns breakout probability, anomaly flag, latency, and high-risk indicators.
         """
-        if subgraph is None or len(subgraph.nodes()) == 0:
+        if subgraph is None or not isinstance(subgraph, nx.MultiDiGraph) or len(subgraph.nodes()) == 0:
             return {
                 "breakout_score": 0.0,
                 "is_anomalous": False,
@@ -77,21 +77,26 @@ class BreakoutInferenceEngine:
         start_time = time.perf_counter()
 
         tensor_data = graph_to_tensors(subgraph, label=0)
-        x = tensor_data["x"].to(self.device)
+        x = torch.nan_to_num(tensor_data["x"].to(self.device), nan=0.0, posinf=1.0, neginf=0.0)
         edge_index = tensor_data["edge_index"].to(self.device)
-        edge_attr = tensor_data["edge_attr"].to(self.device)
+        edge_attr = torch.nan_to_num(tensor_data["edge_attr"].to(self.device), nan=0.0, posinf=1.0, neginf=0.0)
         batch = torch.zeros(x.size(0), dtype=torch.long, device=self.device)
 
         with torch.inference_mode():
             score_tensor = self.model(x, edge_index, batch, edge_attr=edge_attr, num_graphs=1)
             score = float(score_tensor.item())
+        if not (0.0 <= score <= 1.0):
+            score = 0.0
 
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         high_risk_entities = []
         for node, data in subgraph.nodes(data=True):
             path_val = str(data.get("path", "") or "")
-            cap = int(data.get("cap_effective", 0))
+            try:
+                cap = int(data.get("cap_effective", 0))
+            except (TypeError, ValueError):
+                cap = 0
             if any(s in path_val for s in SENSITIVE_PATHS):
                 high_risk_entities.append(f"Sensitive Path: {path_val}")
             if cap & 0x0000000000200000:

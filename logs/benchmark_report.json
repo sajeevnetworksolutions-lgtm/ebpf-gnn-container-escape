@@ -21,17 +21,17 @@
     "far": 0.0
   },
   "latency_ms": {
-    "mean": 1.0443451250830549,
-    "p50": 0.9979500027839094,
-    "p95": 1.4636149979196489,
-    "p99": 1.7368050108780153,
-    "mitigation_mean": 1.0644869991810992,
-    "mitigation_p95": 1.3955200018244796
+    "mean": 1.9818256250437116,
+    "p50": 1.9560999935492873,
+    "p95": 2.6832300252863206,
+    "p99": 3.391565009369515,
+    "mitigation_mean": 1.412016400077846,
+    "mitigation_p95": 1.9204799958970378
   },
-  "throughput_subgraphs_per_sec": 957.5378636640563,
-  "e2e_throughput_per_sec": 471.62086304857047,
+  "throughput_subgraphs_per_sec": 504.5852608641811,
+  "e2e_throughput_per_sec": 284.21279964205064,
   "memory": {
-    "rss_mb": 314.7890625,
+    "rss_mb": 314.9921875,
     "tracemalloc_peak_mb": 0.019822120666503906
   },
   "mitigation_execution_mode": "simulation_dry_run",
@@ -47,7 +47,7 @@
       "fp": 0,
       "tn": 134,
       "fn": 0,
-      "avg_latency_ms": 0.03852663038465518
+      "avg_latency_ms": 0.03855489131123961
     },
     "dirty_pipe": {
       "accuracy": 1.0,
@@ -60,7 +60,7 @@
       "fp": 0,
       "tn": 134,
       "fn": 0,
-      "avg_latency_ms": 0.047361413042223
+      "avg_latency_ms": 0.049186412861277146
     },
     "docker_sock": {
       "accuracy": 1.0,
@@ -73,7 +73,7 @@
       "fp": 0,
       "tn": 134,
       "fn": 0,
-      "avg_latency_ms": 0.0426923913397806
+      "avg_latency_ms": 0.0806630436589172
     },
     "ptrace_inject": {
       "accuracy": 1.0,
@@ -86,7 +86,7 @@
       "fp": 0,
       "tn": 134,
       "fn": 0,
-      "avg_latency_ms": 0.039426086637515415
+      "avg_latency_ms": 0.04684402175252731
     },
     "runc_breakout": {
       "accuracy": 1.0,
@@ -99,7 +99,7 @@
       "fp": 0,
       "tn": 134,
       "fn": 0,
-      "avg_latency_ms": 0.040205978186112705
+      "avg_latency_ms": 0.1641342392047037
     }
   }
 }

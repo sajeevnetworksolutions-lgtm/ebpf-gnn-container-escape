@@ -37,33 +37,51 @@ def extract_node_features(graph: nx.MultiDiGraph, node_id: str) -> np.ndarray:
     """
     Computes a 16-dimensional feature vector for a graph entity node: phi_V(v) in R^16.
     Contains no exploit-specific filenames or label-leaking shortcuts.
+    Safely sanitizes invalid, missing, negative, or non-finite values.
     """
     data = graph.nodes[node_id]
     features = np.zeros(NODE_FEAT_DIM, dtype=np.float32)
 
     # [0:4] One-hot Entity Type (PROCESS, FILE, SOCKET, NAMESPACE)
-    etype = data.get("entity_type", EntityType.PROCESS)
+    try:
+        etype = int(data.get("entity_type", EntityType.PROCESS))
+    except (TypeError, ValueError):
+        etype = EntityType.PROCESS
     if 0 <= etype < 4:
         features[etype] = 1.0
+    else:
+        features[0] = 1.0
 
     # [4:7] User & Privilege Context
-    uid = int(data.get("uid", 1000))
-    gid = int(data.get("gid", 1000))
+    try:
+        uid = max(0, int(data.get("uid", 1000)))
+    except (TypeError, ValueError):
+        uid = 1000
+    try:
+        gid = max(0, int(data.get("gid", 1000)))
+    except (TypeError, ValueError):
+        gid = 1000
     features[4] = min(uid / 1000.0, 5.0)
     features[5] = min(gid / 1000.0, 5.0)
     features[6] = 1.0 if uid == 0 else 0.0
 
     # [7:10] Linux Effective Capability Indicators
-    cap = int(data.get("cap_effective", 0))
+    try:
+        cap = int(data.get("cap_effective", 0))
+    except (TypeError, ValueError):
+        cap = 0
     features[7] = 1.0 if (cap & 0x0000000000200000) else 0.0   # CAP_SYS_ADMIN
     features[8] = 1.0 if (cap & 0x0000000000080000) else 0.0   # CAP_SYS_PTRACE
     features[9] = 1.0 if (cap & 0x0000000000001002) else 0.0   # CAP_NET_ADMIN | CAP_DAC_OVERRIDE
 
     # [10:12] Namespace Isolation Indicators
     is_host = bool(data.get("is_host_ns", False))
-    mnt_ns = int(data.get("mnt_ns_id", 0))
+    try:
+        mnt_ns = max(0, int(data.get("mnt_ns_id", 0)))
+    except (TypeError, ValueError):
+        mnt_ns = 0
     features[10] = 1.0 if is_host else 0.0
-    features[11] = 1.0 if (not is_host and mnt_ns > 0) else 0.0  # Isolated container namespace
+    features[11] = 1.0 if (not is_host and mnt_ns > 0) else 0.0
 
     # [12:14] Graph Topology Context
     features[12] = min(graph.in_degree(node_id) / 10.0, 1.0)
@@ -77,7 +95,7 @@ def extract_node_features(graph: nx.MultiDiGraph, node_id: str) -> np.ndarray:
     features[14] = 1.0 if is_sensitive else 0.0
     features[15] = 1.0 if is_shell else 0.0
 
-    return features
+    return np.nan_to_num(features, nan=0.0, posinf=1.0, neginf=0.0)
 
 
 def extract_edge_features(edge_data: Dict[str, Any]) -> np.ndarray:
@@ -88,17 +106,29 @@ def extract_edge_features(edge_data: Dict[str, Any]) -> np.ndarray:
     [9]   log1p(duration_ms) / 10.0
     """
     features = np.zeros(EDGE_FEAT_DIM, dtype=np.float32)
-    etype = int(edge_data.get("event_type", EventType.UNKNOWN))
+    try:
+        etype = int(edge_data.get("event_type", EventType.UNKNOWN))
+    except (TypeError, ValueError):
+        etype = EventType.UNKNOWN
     if 0 <= etype < 8:
         features[etype] = 1.0
     else:
         features[0] = 1.0
 
-    bytes_tx = max(0, int(edge_data.get("bytes", 0)))
-    duration_ms = max(0.0, float(edge_data.get("duration_ns", 0)) / 1_000_000.0)
+    try:
+        bytes_tx = max(0, int(edge_data.get("bytes", 0)))
+    except (TypeError, ValueError):
+        bytes_tx = 0
+    try:
+        dur_raw = float(edge_data.get("duration_ns", 0))
+        if not math.isfinite(dur_raw) or dur_raw < 0:
+            dur_raw = 0.0
+        duration_ms = dur_raw / 1_000_000.0
+    except (TypeError, ValueError):
+        duration_ms = 0.0
     features[8] = min(math.log1p(bytes_tx) / 16.0, 1.0)
     features[9] = min(math.log1p(duration_ms) / 10.0, 1.0)
-    return features
+    return np.nan_to_num(features, nan=0.0, posinf=1.0, neginf=0.0)
 
 
 def graph_to_tensors(
