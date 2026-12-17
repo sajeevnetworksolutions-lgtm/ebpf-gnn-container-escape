@@ -90,12 +90,16 @@ static __always_inline void fill_common_fields(struct sys_event_t *event, __u16 
     event->event_type = event_type;
     event->seq_no = next_seq();
 
-    /* Extract effective capabilities from task credentials */
+    /* Extract effective capabilities safely across kernel 5.x (cap[2]) and 6.3+ (val) */
     const struct cred *cred = BPF_CORE_READ(task, cred);
     if (cred) {
-        __u64 caps = 0;
-        BPF_CORE_READ_INTO(&caps, cred, cap_effective);
-        event->cap_effective = caps;
+        if (bpf_core_field_exists(cred->cap_effective.val)) {
+            event->cap_effective = BPF_CORE_READ(cred, cap_effective.val);
+        } else {
+            __u32 c0 = BPF_CORE_READ(cred, cap_effective.cap[0]);
+            __u32 c1 = BPF_CORE_READ(cred, cap_effective.cap[1]);
+            event->cap_effective = ((__u64)c1 << 32) | (__u64)c0;
+        }
     }
 
     /* Extract Parent TGID */

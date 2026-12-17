@@ -34,7 +34,7 @@ class BreakoutInferenceEngine:
         state_dict = None
 
         if os.path.exists(checkpoint_path):
-            checkpoint = torch.load(checkpoint_path, map_location=self.device, weights_only=False)
+            checkpoint = torch.load(checkpoint_path, map_location=self.device, weights_only=True)
             node_dim = int(checkpoint.get("node_in_dim", NODE_FEAT_DIM))
             edge_dim = int(checkpoint.get("edge_in_dim", EDGE_FEAT_DIM))
             hidden_dim = int(checkpoint.get("hidden_dim", 64))

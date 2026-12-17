@@ -359,7 +359,7 @@ class TestComprehensiveEbpfGnn(unittest.TestCase):
         self.assertGreater(data["total_samples"], 0)
 
         # Verify tensor dataset loads correctly
-        loaded_tensors = torch.load(tensor_file, weights_only=False)
+        loaded_tensors = torch.load(tensor_file, weights_only=True)
         self.assertEqual(len(loaded_tensors), data["total_samples"])
         self.assertIn("x", loaded_tensors[0])
         self.assertIn("edge_index", loaded_tensors[0])

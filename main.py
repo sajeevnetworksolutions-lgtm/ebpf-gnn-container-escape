@@ -133,6 +133,7 @@ def main():
     parser.add_argument("--trials", type=int, default=100, help="Number of trials per vector for benchmarking")
     parser.add_argument("--seed", type=int, default=2026, help="Random seed for reproducibility")
     parser.add_argument("--no-loao", action="store_true", help="Skip Leave-One-Attack-Out zero-day evaluation")
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="Host address for the SOC Web Dashboard")
     parser.add_argument("--port", type=int, default=8080, help="Port for the SOC Web Dashboard")
     args = parser.parse_args()
 
@@ -149,7 +150,7 @@ def main():
     elif args.command == "dashboard":
         print_banner()
         from dashboard.server import run_dashboard_server
-        run_dashboard_server(port=args.port)
+        run_dashboard_server(host=args.host, port=args.port)
     elif args.command == "info":
         print_banner()
         print(

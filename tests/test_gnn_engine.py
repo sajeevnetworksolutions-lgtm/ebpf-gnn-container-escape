@@ -30,7 +30,7 @@ class TestGnnEngine(unittest.TestCase):
         cls.engine = BreakoutInferenceEngine(checkpoint_path=cls.weights)
 
     def test_checkpoint_metadata_and_no_split_leakage(self):
-        ckpt = torch.load(self.weights, map_location="cpu", weights_only=False)
+        ckpt = torch.load(self.weights, map_location="cpu", weights_only=True)
         self.assertEqual(ckpt["node_in_dim"], NODE_FEAT_DIM)
         self.assertEqual(ckpt["edge_in_dim"], EDGE_FEAT_DIM)
         self.assertEqual(ckpt["train_val_sig_overlap"], 0)

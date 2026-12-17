@@ -64,6 +64,8 @@ MITRE_CONTAINER_TAXONOMY = {
 class K8sMitigationController:
     """Controls threat classification, policy selection, Kube-API containment, rollback, and audit logging."""
 
+    PROTECTED_NAMESPACES = {"kube-system", "kube-public", "kube-node-lease"}
+
     def __init__(
         self,
         dry_run: bool = False,
@@ -193,6 +195,7 @@ class K8sMitigationController:
         subgraph: Optional[nx.MultiDiGraph] = None,
         breakout_score: float = 0.95,
         policy_override: Optional[MitigationPolicy] = None,
+        allow_protected_namespace: bool = False,
     ) -> Dict[str, Any]:
         """
         Executes end-to-end containment and times the FULL pipeline:
@@ -207,7 +210,12 @@ class K8sMitigationController:
         error_msg: Optional[str] = None
         rollback_supported = policy == MitigationPolicy.QUARANTINE_ISOLATE
 
-        if policy == MitigationPolicy.ALERT_ONLY:
+        if namespace in self.PROTECTED_NAMESPACES and not allow_protected_namespace:
+            status = "BLOCKED_PROTECTED_NAMESPACE"
+            error_msg = f"Refusing automated eviction/quarantine in protected control-plane namespace '{namespace}'"
+            actions_taken.append(error_msg)
+            rollback_supported = False
+        elif policy == MitigationPolicy.ALERT_ONLY:
             status = "ALERT_LOGGED"
             actions_taken.append("Recorded anomaly in audit log (below containment threshold)")
         elif not self.dry_run and self.k8s_client is not None:

@@ -115,6 +115,12 @@ class TestK8sMitigation(unittest.TestCase):
         self.assertEqual(res_e["status"], "FAILED")
         self.assertIn("403", res_e["error"])
 
+    def test_protected_namespace_guard(self):
+        mit = K8sMitigationController(dry_run=True, audit_log_path="", verbose=False)
+        res = mit.execute_mitigation("coredns-123", "kube-system", breakout_score=0.99)
+        self.assertEqual(res["status"], "BLOCKED_PROTECTED_NAMESPACE")
+        self.assertFalse(res["rollback_supported"])
+
 
 if __name__ == "__main__":
     unittest.main()

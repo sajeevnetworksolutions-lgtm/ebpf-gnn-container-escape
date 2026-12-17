@@ -109,6 +109,50 @@ class TestDashboardAPI(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(rb_res["status"], "ROLLED_BACK")
 
+    def test_dataset_endpoint_error_handling_and_security_controls(self):
+        status, ds_raw = self._get("/api/dataset")
+        self.assertEqual(status, 200)
+        ds = json.loads(ds_raw)
+        self.assertEqual(ds["total_samples"], 400)
+
+        # Invalid scenario -> 400
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get("/api/simulate?scenario=nonexistent")
+        self.assertEqual(ctx.exception.code, 400)
+
+        # Unknown endpoint -> 404
+        with self.assertRaises(urllib.error.HTTPError) as ctx404:
+            self._get("/api/unknown")
+        self.assertEqual(ctx404.exception.code, 404)
+
+        # Invalid pod name -> 400
+        with self.assertRaises(urllib.error.HTTPError) as ctx_bad_pod:
+            self._post("/api/mitigate", {"pod_name": "../bad_POD!", "namespace": "default"})
+        self.assertEqual(ctx_bad_pod.exception.code, 400)
+
+        # Bearer token enforcement when EBPF_GNN_API_TOKEN is configured
+        os.environ["EBPF_GNN_API_TOKEN"] = "audit-secret-token"
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as ctx_unauth:
+                self._post("/api/mitigate", {"pod_name": "web-1", "namespace": "default"})
+            self.assertEqual(ctx_unauth.exception.code, 401)
+
+            req = urllib.request.Request(
+                f"{self.base}/api/mitigate",
+                data=json.dumps({"pod_name": "web-1", "namespace": "default"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer audit-secret-token",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+        finally:
+            os.environ.pop("EBPF_GNN_API_TOKEN", None)
+
 
 if __name__ == "__main__":
     unittest.main()

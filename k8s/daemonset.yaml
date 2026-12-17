@@ -23,7 +23,7 @@ spec:
         image: antigravity/ebpf-gnn:latest
         imagePullPolicy: IfNotPresent
         securityContext:
-          privileged: true
+          privileged: false
           capabilities:
             add:
             - SYS_ADMIN
@@ -40,13 +40,13 @@ spec:
         volumeMounts:
         - name: sys
           mountPath: /sys
-          readOnly: false
+          readOnly: true
         - name: bpf
           mountPath: /sys/fs/bpf
           mountPropagation: Bidirectional
         - name: debugfs
           mountPath: /sys/kernel/debug
-          readOnly: false
+          readOnly: true
         - name: run
           mountPath: /var/run
           readOnly: true

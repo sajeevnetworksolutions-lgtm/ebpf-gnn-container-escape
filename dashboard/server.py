@@ -2,16 +2,26 @@
 eBPF-GNN: Web Security Operations Center (SOC) Server & REST API
 Serves real-time interactive provenance graph visualization, live event ingestion,
 threat classification, autonomous Kubernetes mitigation, and telemetry metrics.
+
+Security controls:
+- Binds to loopback (127.0.0.1) by default
+- Enforces 1 MiB request payload limit (413 Payload Too Large)
+- Enforces RFC 1123 validation on pod_name / namespace and max event batch size (500)
+- Supports Bearer token authentication (EBPF_GNN_API_TOKEN) on mutating endpoints
+- Loads PyTorch checkpoints safely with weights_only=True
+- Attaches security response headers (nosniff, DENY framing, no-referrer)
 """
 
 from datetime import datetime, timezone
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 
@@ -23,12 +33,25 @@ from daemon.telemetry_generator import TelemetryGenerator
 from gnn_engine.inference import BreakoutInferenceEngine
 
 
+HOST = "127.0.0.1"
 PORT = 8080
+MAX_BODY_BYTES = 1_048_576  # 1 MiB
+MAX_EVENTS_PER_BATCH = 500
+K8S_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 HTML_FILE = os.path.join(BASE_DIR, "index.html")
 CHECKPOINT_PATH = os.path.join(ROOT_DIR, "gnn_engine", "weights", "ebpf_gnn_best.pt")
 CORPUS_JSON_PATH = os.path.join(ROOT_DIR, "data", "provenance_corpus.json")
+
+
+def is_valid_k8s_name(value: Any) -> bool:
+    return isinstance(value, str) and bool(K8S_NAME_RE.match(value))
+
+
+class PayloadTooLargeError(ValueError):
+    """Raised when Content-Length exceeds MAX_BODY_BYTES."""
 
 
 class SocRuntimeState:
@@ -54,7 +77,7 @@ class SocRuntimeState:
     def _load_checkpoint_metrics(self) -> Dict[str, Any]:
         if os.path.exists(CHECKPOINT_PATH):
             try:
-                ckpt = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+                ckpt = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=True)
                 return ckpt.get("metrics", {})
             except Exception:
                 return {}
@@ -167,20 +190,45 @@ STATE = SocRuntimeState()
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
+    def _send_security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def _send_json(self, status_code: int, payload: Dict[str, Any]):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self._send_security_headers()
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _is_authorized(self) -> bool:
+        configured_token: Optional[str] = os.environ.get("EBPF_GNN_API_TOKEN")
+        if not configured_token:
+            return True
+        auth_header = self.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return False
+        supplied = auth_header[7:]
+        return hmac.compare_digest(supplied, configured_token)
+
     def _read_json_body(self) -> Dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0:
+        raw_len = self.headers.get("Content-Length", "0")
+        length = int(raw_len)
+        if length < 0:
+            raise ValueError("Negative Content-Length")
+        if length > MAX_BODY_BYTES:
+            raise PayloadTooLargeError(f"Payload size {length} exceeds {MAX_BODY_BYTES} bytes limit")
+        if length == 0:
             return {}
         raw = self.rfile.read(length)
-        return json.loads(raw.decode("utf-8"))
+        parsed = json.loads(raw.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON payload must be an object")
+        return parsed
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -192,6 +240,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 content = f.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._send_security_headers()
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
@@ -207,6 +256,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "device": STATE.engine.device,
                 "threshold": STATE.engine.threshold,
                 "k8s_execution_mode": STATE.mitigator.execution_mode,
+                "auth_enabled": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
                 "ebpf_environment": ebpf_env,
             })
 
@@ -275,8 +325,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
+        if not self._is_authorized():
+            self._send_json(401, {"error": "Unauthorized: valid Bearer token required"})
+            return
+
         try:
             body = self._read_json_body()
+        except PayloadTooLargeError as exc:
+            self._send_json(413, {"error": str(exc)})
+            return
         except Exception as exc:
             self._send_json(400, {"error": f"Invalid JSON body: {exc}"})
             return
@@ -285,8 +342,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             pod_name = body.get("pod_name")
             namespace = body.get("namespace", "production")
             action = body.get("action", "mitigate")
-            if not pod_name:
-                self._send_json(400, {"error": "pod_name is required"})
+            if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
+                self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
+                return
+            if action not in {"mitigate", "rollback"}:
+                self._send_json(400, {"error": "action must be 'mitigate' or 'rollback'"})
                 return
 
             with STATE.lock:
@@ -294,7 +354,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     result = STATE.mitigator.rollback_mitigation(pod_name=pod_name, namespace=namespace)
                 else:
                     policy_name = body.get("policy")
-                    policy = MitigationPolicy(policy_name) if policy_name else None
+                    try:
+                        policy = MitigationPolicy(policy_name) if policy_name else None
+                    except ValueError:
+                        self._send_json(400, {"error": f"Invalid policy '{policy_name}'"})
+                        return
                     score = float(body.get("breakout_score", 0.95))
                     result = STATE.mitigator.execute_mitigation(
                         pod_name=pod_name,
@@ -307,11 +371,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         elif path == "/api/events":
             raw_events = body.get("events", [])
-            if not raw_events:
-                self._send_json(400, {"error": "events list is required"})
+            if not isinstance(raw_events, list) or len(raw_events) == 0:
+                self._send_json(400, {"error": "events non-empty list is required"})
+                return
+            if len(raw_events) > MAX_EVENTS_PER_BATCH:
+                self._send_json(400, {"error": f"Maximum {MAX_EVENTS_PER_BATCH} events per batch"})
                 return
             pod_name = body.get("pod_name", "ingested-pod")
             namespace = body.get("namespace", "default")
+            if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
+                self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
+                return
             try:
                 sys_events = [
                     SysEvent(
@@ -329,8 +399,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         sub_type=int(ev.get("sub_type", 0)),
                         target_pid=int(ev.get("target_pid", 0)),
                         bytes_transferred=int(ev.get("bytes_transferred", 0)),
-                        comm=str(ev.get("comm", "proc")),
-                        target_path=str(ev.get("target_path", "")),
+                        comm=str(ev.get("comm", "proc"))[:16],
+                        target_path=str(ev.get("target_path", ""))[:128],
                         pod_name=pod_name,
                         telemetry_source=str(ev.get("telemetry_source", "api_ingest")),
                     )
@@ -352,13 +422,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
-def create_server(port: int = PORT) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("0.0.0.0", port), DashboardHandler)
+def create_server(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), DashboardHandler)
 
 
-def run_dashboard_server(port: int = PORT):
-    server = create_server(port=port)
-    print(f"[+] eBPF-GNN SOC Dashboard running at http://localhost:{port}/")
+def run_dashboard_server(host: str = HOST, port: int = PORT):
+    server = create_server(host=host, port=port)
+    print(f"[+] eBPF-GNN SOC Dashboard running at http://{host}:{port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

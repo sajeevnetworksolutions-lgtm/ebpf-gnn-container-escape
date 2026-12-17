@@ -27,7 +27,7 @@ class TestDatasetCorpus(unittest.TestCase):
         self.assertEqual(corpus["metadata"]["telemetry_source"], "synthetic_simulator")
         self.assertFalse(corpus["metadata"]["is_real_world_capture"])
 
-        tensors = torch.load(stats1["tensor_path"], weights_only=False)
+        tensors = torch.load(stats1["tensor_path"], weights_only=True)
         self.assertEqual(len(tensors), len(corpus["samples"]))
 
         split_sigs = {"train": set(), "val": set(), "test": set()}
