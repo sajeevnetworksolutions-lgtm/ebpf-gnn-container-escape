@@ -118,6 +118,17 @@ ebpf-gnn/
 │   ├── FINAL_INDEPENDENT_AUDIT.md
 │   ├── COMPLETE_SYSTEM_TEST_REPORT.md
 │   └── DASHBOARD_FUNCTIONAL_VERIFICATION.md
+├── submission/                 # Final M.Tech Academic Delivery Package
+│   ├── MTECH_FINAL_PROJECT_REPORT.md
+│   ├── ARCHITECTURE_DIAGRAMS.md
+│   ├── DATASET_AND_MODEL_DOCUMENTATION.md
+│   ├── DEMONSTRATION_SCRIPT.md
+│   ├── PRESENTATION_OUTLINE.md
+│   ├── VIVA_QUESTIONS_AND_ANSWERS.md
+│   ├── INSTALLATION_AND_EXECUTION_GUIDE.md
+│   ├── TESTING_AND_VERIFICATION_SUMMARY.md
+│   ├── LIMITATIONS_AND_FUTURE_WORK.md
+│   └── FINAL_SUBMISSION_CHECKLIST.md
 ├── tests/                      # Complete Pytest/Unittest Suite (41 tests)
 ├── benchmark.py
 ├── main.py
