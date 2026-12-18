@@ -80,7 +80,12 @@ class SocRuntimeState:
         self.total_simulations = 0
         self.total_events_ingested = 0
         self.anomalies_detected = 0
+        self.mitigations_executed = 0
+        self.last_threat_classification = "SECURE"
+        self.last_mitigation_status = "STANDBY"
+        self.last_updated_utc = datetime.now(timezone.utc).isoformat()
         self.checkpoint_metrics = self._load_checkpoint_metrics()
+        self.dataset_samples = self._load_dataset_sample_count()
         self.rate_limit_window_s = 10.0
         self.rate_limit_max_requests = int(os.environ.get("EBPF_GNN_RATE_LIMIT", "1000"))
         self._rate_buckets: Dict[str, Deque[float]] = {}
@@ -93,6 +98,45 @@ class SocRuntimeState:
             except Exception:
                 return {}
         return {}
+
+    def _load_dataset_sample_count(self) -> int:
+        if os.path.exists(CORPUS_JSON_PATH):
+            try:
+                with open(CORPUS_JSON_PATH, "r", encoding="utf-8") as f:
+                    return int(json.load(f).get("total_samples", 0))
+            except Exception:
+                return 0
+        return 0
+
+    @staticmethod
+    def _decode_capabilities(cap: int) -> List[str]:
+        if cap == 0:
+            return []
+        if cap == 0xFFFFFFFFFFFFFFFF:
+            return ["ALL_CAPS (ROOT_FULL)"]
+        caps = []
+        if cap & 0x0000000000200000:
+            caps.append("CAP_SYS_ADMIN")
+        if cap & 0x0000000000080000:
+            caps.append("CAP_SYS_PTRACE")
+        if cap & 0x0000000000001000:
+            caps.append("CAP_NET_ADMIN")
+        if cap & 0x0000000000000400:
+            caps.append("CAP_NET_BIND_SERVICE")
+        if cap & 0x0000000000000002:
+            caps.append("CAP_DAC_OVERRIDE")
+        if not caps:
+            caps.append(f"0x{cap:x}")
+        return caps
+
+    @staticmethod
+    def _ns_to_iso(ts_ns: int) -> str:
+        if not ts_ns or ts_ns <= 0:
+            return datetime.now(timezone.utc).isoformat()
+        try:
+            return datetime.fromtimestamp(ts_ns / 1_000_000_000.0, tz=timezone.utc).isoformat()
+        except (OSError, OverflowError, ValueError):
+            return datetime.now(timezone.utc).isoformat()
 
     def check_rate_limit(self, client_ip: str) -> bool:
         limit = int(os.environ.get("EBPF_GNN_RATE_LIMIT", str(self.rate_limit_max_requests)))
@@ -123,20 +167,42 @@ class SocRuntimeState:
             elif d.get("entity_type") == EntityType.SOCKET:
                 etype = "SOCKET"
 
+            cap_val = int(d.get("cap_effective", 0) or 0)
             nodes_data.append({
                 "id": n,
                 "label": f"{etype[:4]}: {label}",
+                "raw_label": label,
                 "type": etype,
                 "is_host_ns": bool(d.get("is_host_ns", False)),
+                "pid": d.get("pid"),
+                "ppid": d.get("ppid"),
+                "uid": d.get("uid"),
+                "gid": d.get("gid"),
+                "cap_effective_hex": f"0x{cap_val:x}",
+                "capabilities": self._decode_capabilities(cap_val),
+                "mnt_ns_id": d.get("mnt_ns_id"),
+                "comm": d.get("comm", ""),
+                "path": d.get("path", ""),
+                "pod_name": d.get("pod_name", ""),
+                "created_ts": d.get("created_ts", 0),
+                "last_active_ts": d.get("last_active_ts", 0),
             })
 
         edges_data = []
         for u, v, d in subgraph.edges(data=True):
+            ts_ns = int(d.get("timestamp_ns", 0) or 0)
+            ev_type = d.get("event_type")
+            ev_name = ev_type.name if hasattr(ev_type, "name") else str(ev_type or d.get("action", "SYSCALL"))
             edges_data.append({
                 "from": u,
                 "to": v,
                 "label": d.get("action", "SYSCALL"),
+                "event_type": ev_name,
                 "bytes": int(d.get("bytes", 0)),
+                "count": int(d.get("count", 1)),
+                "duration_ns": int(d.get("duration_ns", 0)),
+                "timestamp_ns": ts_ns,
+                "timestamp_iso": self._ns_to_iso(ts_ns),
             })
 
         return {"nodes": nodes_data, "edges": edges_data}
@@ -180,6 +246,12 @@ class SocRuntimeState:
                     breakout_score=inference_res["breakout_score"],
                     container_id=events[-1].container_id,
                 )
+                if mitigation_res["status"] == "MITIGATED":
+                    self.mitigations_executed += 1
+                    threat_class = "MITIGATED"
+                else:
+                    threat_class = "ESCAPED"
+                self.last_mitigation_status = mitigation_res["status"]
                 alert_entry = {
                     "id": len(self.alerts) + 1,
                     "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -188,6 +260,7 @@ class SocRuntimeState:
                     "namespace": namespace,
                     "container_id": events[-1].container_id or "",
                     "breakout_score": inference_res["breakout_score"],
+                    "threat_classification": threat_class,
                     "mitre_id": mitre_info.technique_id,
                     "mitre_name": mitre_info.technique_name,
                     "mitre_tactic": mitre_info.tactic,
@@ -201,12 +274,35 @@ class SocRuntimeState:
                 self.alerts.append(alert_entry)
                 if len(self.alerts) > 200:
                     self.alerts = self.alerts[-200:]
+            else:
+                threat_class = "SUSPICIOUS" if inference_res["breakout_score"] >= 0.45 else "SECURE"
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            self.last_threat_classification = threat_class
+            self.last_updated_utc = now_iso
+
+            events_summary = [
+                {
+                    "pid": int(e.pid),
+                    "ppid": int(e.ppid),
+                    "uid": int(e.uid),
+                    "event_type": e.event_type.name if hasattr(e.event_type, "name") else str(e.event_type),
+                    "comm": e.comm,
+                    "target_path": e.target_path,
+                    "mnt_ns_id": int(e.mnt_ns_id),
+                    "is_host_ns": bool(e.mnt_ns_id == dag.host_ns_id or e.is_host_ns),
+                    "capabilities": self._decode_capabilities(int(e.cap_effective)),
+                    "timestamp_iso": self._ns_to_iso(int(e.timestamp_ns)),
+                }
+                for e in events[-12:]
+            ]
 
             telemetry_source = events[-1].telemetry_source if events else "unknown"
             return {
                 "scenario": scenario,
                 "pod_name": pod_name,
                 "namespace": namespace,
+                "timestamp_utc": now_iso,
                 "telemetry_source": telemetry_source,
                 "execution_mode": self.mitigator.execution_mode,
                 "events_received": len(events),
@@ -214,6 +310,7 @@ class SocRuntimeState:
                 "duplicates_skipped": duplicate_count,
                 "breakout_score": inference_res["breakout_score"],
                 "is_anomalous": inference_res["is_anomalous"],
+                "threat_classification": threat_class,
                 "threshold": self.engine.threshold,
                 "latency_ms": inference_res["latency_ms"],
                 "mitre_id": mitre_info.technique_id if inference_res["is_anomalous"] else None,
@@ -221,6 +318,7 @@ class SocRuntimeState:
                 "mitre_tactic": mitre_info.tactic if inference_res["is_anomalous"] else "Normal Operations",
                 "high_risk_entities": inference_res["high_risk_entities"],
                 "mitigation": mitigation_res,
+                "events_summary": events_summary,
                 "graph": self.format_graph(subgraph),
             }
 
@@ -308,10 +406,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, {
                 "status": "ok",
                 "model_loaded": os.path.exists(CHECKPOINT_PATH),
+                "checkpoint_path": "gnn_engine/weights/ebpf_gnn_best.pt",
+                "dataset_loaded": os.path.exists(CORPUS_JSON_PATH),
+                "dataset_samples": STATE.dataset_samples,
                 "device": STATE.engine.device,
                 "threshold": STATE.engine.threshold,
                 "k8s_execution_mode": STATE.mitigator.execution_mode,
                 "auth_enabled": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
+                "last_updated_utc": STATE.last_updated_utc,
                 "ebpf_environment": ebpf_env,
             })
 
@@ -322,10 +424,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "total_simulations": STATE.total_simulations,
                     "total_events_ingested": STATE.total_events_ingested,
                     "anomalies_detected": STATE.anomalies_detected,
+                    "mitigations_executed": STATE.mitigations_executed,
                     "active_alerts": len(STATE.alerts),
+                    "last_threat_classification": STATE.last_threat_classification,
+                    "last_mitigation_status": STATE.last_mitigation_status,
+                    "last_updated_utc": STATE.last_updated_utc,
                     "mean_latency_ms": float(np.mean(lats)) if lats else 0.0,
                     "p95_latency_ms": float(np.percentile(lats, 95)) if lats else 0.0,
+                    "recent_latencies_ms": lats[-12:],
                     "checkpoint_metrics": STATE.checkpoint_metrics,
+                    "dataset_samples": STATE.dataset_samples,
                     "k8s_execution_mode": STATE.mitigator.execution_mode,
                     "ebpf_supported": check_ebpf_environment(
                         bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
@@ -439,6 +547,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         breakout_score=score,
                         policy_override=policy,
                     )
+                    if result.get("status") == "MITIGATED":
+                        STATE.mitigations_executed += 1
+                STATE.last_mitigation_status = result.get("status", STATE.last_mitigation_status)
+                STATE.last_updated_utc = datetime.now(timezone.utc).isoformat()
             self._send_json(200, result)
 
         elif path == "/api/events":

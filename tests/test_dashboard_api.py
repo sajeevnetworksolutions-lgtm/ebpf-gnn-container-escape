@@ -46,18 +46,27 @@ class TestDashboardAPI(unittest.TestCase):
         status, html = self._get("/")
         self.assertEqual(status, 200)
         self.assertIn("eBPF-GNN", html)
-        self.assertNotIn("bg-slate-950", html)  # Light mode verified
+        self.assertIn("--bg-canvas: #060a13", html)  # Enterprise dark SOC theme
+        self.assertIn("System Provenance DAG", html)
+        self.assertIn("API: UNREACHABLE", html)  # Explicit backend-offline handler present
+        self.assertIn("dag-empty-state", html)
+        self.assertNotIn("$G_t", html)  # No broken raw LaTeX in HTML heading
 
         status, h_raw = self._get("/api/health")
         self.assertEqual(status, 200)
         h = json.loads(h_raw)
         self.assertEqual(h["status"], "ok")
         self.assertTrue(h["model_loaded"])
+        self.assertIn("last_updated_utc", h)
+        self.assertIn("dataset_loaded", h)
 
         status, m_raw = self._get("/api/metrics")
         self.assertEqual(status, 200)
         m = json.loads(m_raw)
         self.assertIn("checkpoint_metrics", m)
+        self.assertIn("mitigations_executed", m)
+        self.assertIn("last_threat_classification", m)
+        self.assertIn("recent_latencies_ms", m)
 
     def test_all_simulations_and_alerts_and_event_ingest(self):
         for sc in ["nginx", "redis", "cicd", "dirty_pipe", "runc_leak", "cgroup_esc", "docker_sock", "ptrace"]:
@@ -66,11 +75,18 @@ class TestDashboardAPI(unittest.TestCase):
             data = json.loads(body)
             self.assertEqual(data["scenario"], sc)
             self.assertIn("graph", data)
+            self.assertIn("events_summary", data)
+            self.assertGreater(len(data["graph"]["nodes"]), 0)
+            self.assertIn("capabilities", data["graph"]["nodes"][0])
+            if data["graph"]["edges"]:
+                self.assertIn("timestamp_iso", data["graph"]["edges"][0])
             if sc in {"nginx", "redis", "cicd"}:
                 self.assertFalse(data["is_anomalous"])
+                self.assertEqual(data["threat_classification"], "SECURE")
             else:
                 self.assertTrue(data["is_anomalous"])
                 self.assertIsNotNone(data["mitigation"])
+                self.assertEqual(data["threat_classification"], "MITIGATED")
 
         status, alerts_raw = self._get("/api/alerts")
         self.assertEqual(status, 200)

@@ -7,7 +7,7 @@
 
 An in-kernel, provenance-driven detection and autonomous mitigation framework for Kubernetes clusters. `eBPF-GNN` pairs Linux eBPF CO-RE kernel probes (`libbpf` ring buffer) with a streaming **System Provenance Directed Acyclic Graph (DAG)** and an inductive **Edge-Conditioned GraphSAGE** model to detect container escape and privilege escalation subgraphs in **sub-5 ms** latency and trigger **MITRE ATT&CK**-mapped Kubernetes containment.
 
-> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md), [docs/FINAL_INDEPENDENT_AUDIT.md](docs/FINAL_INDEPENDENT_AUDIT.md), [docs/COMPLETE_SYSTEM_TEST_REPORT.md](docs/COMPLETE_SYSTEM_TEST_REPORT.md), and [docs/DASHBOARD_FUNCTIONAL_VERIFICATION.md](docs/DASHBOARD_FUNCTIONAL_VERIFICATION.md).
+> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md), [docs/FINAL_INDEPENDENT_AUDIT.md](docs/FINAL_INDEPENDENT_AUDIT.md), [docs/COMPLETE_SYSTEM_TEST_REPORT.md](docs/COMPLETE_SYSTEM_TEST_REPORT.md), and [docs/DASHBOARD_REDESIGN_REPORT.md](docs/DASHBOARD_REDESIGN_REPORT.md).
 
 ---
 
@@ -19,7 +19,7 @@ flowchart LR
     B -->|Ordered SysEvents| C["Stage 3: Provenance DAG<br/>(G_t = V_t, E_t, phi_V, phi_E)"]
     C -->|Causal Subgraphs| D["Stage 4: GraphSAGE GNN<br/>(Edge-Conditioned Scoring)"]
     D -->|Score >= 0.70| E["Stage 5: K8s Mitigation<br/>(MITRE Mapping & Containment)"]
-    D -->|REST API| F["Light Mode SOC Dashboard"]
+    D -->|REST API| F["Dark Mode SOC Dashboard"]
 ```
 
 1. **In-Kernel eBPF Telemetry (`ebpf/`):** CO-RE probes (`probes.bpf.c`, `probes.h`, `collector_shim.c`) capturing `sys_enter_setns`, `sys_enter_execve`, `kprobe/vfs_write`, `sys_enter_ptrace`, `sched_process_fork`, `sys_enter_socket`, and `sys_enter_mount` with capability bitmasks (`cap_effective`), cgroup IDs, namespace inodes, and per-CPU drop counters.
@@ -27,7 +27,7 @@ flowchart LR
 3. **Provenance DAG (`daemon/provenance_dag.py`):** Streaming causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with duplicate-event deduplication, missing-parent tolerance, cycle prevention, bounded backward/forward BFS slicing, and sliding-window pruning.
 4. **Edge-Conditioned GraphSAGE (`gnn_engine/`):** Inductive 3-layer GraphSAGE consuming node features ($\phi_V \in \mathbb{R}^{16}$) and edge features ($\phi_E \in \mathbb{R}^{10}$) with vectorized `scatter_reduce_` readout pooling. Trained with `BCEWithLogitsLoss` on signature-grouped leakage-free splits.
 5. **Autonomous K8s Containment (`daemon/k8s_mitigation.py`, `k8s/`):** Maps threats to MITRE ATT&CK for Containers (`T1611`, `T1610`, `T1055`, `T1068`), selects policy (`QUARANTINE_AND_EVICT`, `QUARANTINE_ISOLATE`, `ALERT_ONLY`), creates deny-all `NetworkPolicy`, evicts pods, supports rollback, and persists JSONL audit logs.
-6. **REST API & Light Mode SOC Dashboard (`dashboard/`):** Thread-safe server exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate`.
+6. **REST API & Dark Mode SOC Dashboard (`dashboard/`):** Thread-safe server (`ConcurrentSocHTTPServer`) exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate` with an interactive Dark SOC console (interactive Provenance DAG with Node Inspector & edge timestamps, 8 scenario controls, custom event ingest, policy triggers & rollback, alert filtering, and System Health diagnostics).
 
 ---
 
@@ -70,8 +70,8 @@ python -m pytest -v
 # 4. Run 800-trial empirical benchmark + LOAO zero-day evaluation
 python main.py benchmark --trials 100
 
-# 5. Launch Light Mode Web SOC Dashboard (http://localhost:8080)
-python main.py dashboard --port 8080
+# 5. Launch Dark Mode Web SOC Dashboard (http://127.0.0.1:8080/)
+python -u main.py dashboard --host 127.0.0.1 --port 8080
 
 # 6. Compile & run live kernel collector (Linux >=5.8 with BTF & root/CAP_BPF)
 make -C ebpf
@@ -102,7 +102,7 @@ ebpf-gnn/
 │   ├── train.py
 │   ├── inference.py
 │   └── weights/ebpf_gnn_best.pt
-├── dashboard/                  # Light Mode SOC UI & Threading REST API
+├── dashboard/                  # Dark Mode Enterprise SOC UI & Threading REST API
 │   ├── index.html
 │   └── server.py
 ├── k8s/                        # Kubernetes DaemonSet, RBAC & Quarantine NetworkPolicy
@@ -117,7 +117,8 @@ ebpf-gnn/
 │   ├── VALIDATION_REPORT.md
 │   ├── FINAL_INDEPENDENT_AUDIT.md
 │   ├── COMPLETE_SYSTEM_TEST_REPORT.md
-│   └── DASHBOARD_FUNCTIONAL_VERIFICATION.md
+│   ├── DASHBOARD_FUNCTIONAL_VERIFICATION.md
+│   └── DASHBOARD_REDESIGN_REPORT.md
 ├── submission/                 # Final M.Tech Academic Delivery Package
 │   ├── MTECH_FINAL_PROJECT_REPORT.md
 │   ├── ARCHITECTURE_DIAGRAMS.md

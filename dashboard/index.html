@@ -4,459 +4,1361 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>eBPF-GNN | Container Escape SOC Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
-    <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
-        body { font-family: 'Inter', sans-serif; background-color: #F8FAFC; color: #0F172A; overflow-x: hidden; }
-        .mono { font-family: 'JetBrains Mono', monospace; }
-        #network-graph { width: 100%; height: 420px; background: #FFFFFF; border-radius: 0.75rem; border: 1px solid #E2E8F0; }
-        .light-card { background: #FFFFFF; border: 1px solid #E2E8F0; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05); }
-        .alert-escaped { background: #FFF1F2; border-color: #FECDD3; }
-        .alert-secure { background: #F0FDF4; border-color: #BBF7D0; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+        :root {
+            --bg-canvas: #060a13;
+            --bg-surface: #0b1120;
+            --bg-elevated: #111a2e;
+            --bg-input: #080d1a;
+            --border-subtle: rgba(56, 189, 248, 0.14);
+            --border-strong: rgba(56, 189, 248, 0.30);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --cyan: #22d3ee;
+            --blue: #3b82f6;
+            --purple: #a855f7;
+            --emerald: #10b981;
+            --amber: #f59e0b;
+            --crimson: #f43f5e;
+            --radius-lg: 14px;
+            --radius-md: 10px;
+            --radius-sm: 7px;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-canvas);
+            background-image:
+                radial-gradient(circle at 12% 0%, rgba(34, 211, 238, 0.08), transparent 36%),
+                radial-gradient(circle at 88% 4%, rgba(168, 85, 247, 0.08), transparent 32%);
+            color: var(--text-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow-x: hidden;
+            line-height: 1.45;
+            min-height: 100vh;
+        }
+
+        .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+        .app-shell {
+            max-width: 1560px;
+            margin: 0 auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        @media (min-width: 768px) { .app-shell { padding: 22px 24px; gap: 18px; } }
+
+        /* Banners */
+        .banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            border: 1px solid;
+        }
+        .banner.visible { display: flex; }
+        .banner-error {
+            background: rgba(244, 63, 94, 0.12);
+            border-color: rgba(244, 63, 94, 0.45);
+            color: #fecdd3;
+        }
+        .banner-success {
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.40);
+            color: #a7f3d0;
+        }
+        .banner-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .banner-text { overflow-wrap: anywhere; }
+
+        /* Cards */
+        .soc-card {
+            background: linear-gradient(180deg, rgba(17, 26, 46, 0.78) 0%, rgba(11, 17, 32, 0.96) 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            box-shadow: 0 12px 32px -12px rgba(2, 6, 23, 0.75);
+        }
+
+        /* Header */
+        .soc-header {
+            padding: 16px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        @media (min-width: 1120px) {
+            .soc-header { flex-direction: row; align-items: center; justify-content: space-between; }
+        }
+        .brand-wrap { display: flex; align-items: center; gap: 14px; min-width: 0; }
+        .brand-icon {
+            width: 46px; height: 46px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(34, 211, 238, 0.2), rgba(59, 130, 246, 0.28));
+            border: 1px solid rgba(34, 211, 238, 0.45);
+            display: flex; align-items: center; justify-content: center;
+            color: var(--cyan);
+            flex-shrink: 0;
+            box-shadow: 0 0 24px rgba(34, 211, 238, 0.16);
+        }
+        .brand-title {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: #f8fafc;
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        }
+        .brand-sub {
+            margin: 3px 0 0 0;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .header-badges {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+        }
+
+        /* Badges & Pills */
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            border: 1px solid;
+            white-space: nowrap;
+        }
+        .pill-ok { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.4); color: #34d399; }
+        .pill-cyan { background: rgba(34, 211, 238, 0.12); border-color: rgba(34, 211, 238, 0.35); color: #67e8f9; }
+        .pill-amber { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.38); color: #fcd34d; }
+        .pill-purple { background: rgba(168, 85, 247, 0.14); border-color: rgba(168, 85, 247, 0.4); color: #d8b4fe; }
+        .pill-crimson { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+        .pill-muted { background: rgba(100, 116, 139, 0.14); border-color: rgba(148, 163, 184, 0.28); color: #cbd5e1; }
+
+        .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .pulse-live { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+        /* KPI Grid (6 cards) */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(1, minmax(0, 1fr));
+            gap: 12px;
+        }
+        @media (min-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (min-width: 1024px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (min-width: 1360px) { .kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+        .kpi-card { padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; transition: border-color 0.2s ease, transform 0.15s ease; }
+        .kpi-card:hover { border-color: var(--border-strong); }
+        .kpi-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+        .kpi-val { font-size: 20px; font-weight: 800; color: #f8fafc; overflow-wrap: anywhere; }
+        .kpi-sub { font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+        .kpi-status-secure { border-color: rgba(16, 185, 129, 0.45); background: linear-gradient(180deg, rgba(16, 185, 129, 0.10), rgba(11, 17, 32, 0.96)); }
+        .kpi-status-suspicious { border-color: rgba(245, 158, 11, 0.55); background: linear-gradient(180deg, rgba(245, 158, 11, 0.12), rgba(11, 17, 32, 0.96)); }
+        .kpi-status-escaped { border-color: rgba(244, 63, 94, 0.65); background: linear-gradient(180deg, rgba(244, 63, 94, 0.14), rgba(11, 17, 32, 0.96)); }
+        .kpi-status-mitigated { border-color: rgba(168, 85, 247, 0.55); background: linear-gradient(180deg, rgba(168, 85, 247, 0.12), rgba(11, 17, 32, 0.96)); }
+
+        /* Scenario Controls Bar */
+        .scenario-panel { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
+        @media (min-width: 1100px) { .scenario-panel { flex-direction: row; align-items: center; justify-content: space-between; } }
+        .scenario-group { display: flex; flex-direction: column; gap: 7px; }
+        .scenario-group-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+        .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 7px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 12px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            border: 1px solid;
+            transition: all 0.16s ease;
+            color: var(--text-primary);
+            background: var(--bg-elevated);
+        }
+        .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+        .btn-benign { background: rgba(15, 23, 42, 0.85); border-color: rgba(56, 189, 248, 0.25); color: #bae6fd; }
+        .btn-benign:hover:not(:disabled) { background: rgba(34, 211, 238, 0.12); border-color: var(--cyan); }
+        .btn-attack { background: rgba(244, 63, 94, 0.11); border-color: rgba(244, 63, 94, 0.36); color: #fecdd3; }
+        .btn-attack:hover:not(:disabled) { background: rgba(244, 63, 94, 0.22); border-color: var(--crimson); }
+        .btn-primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: rgba(56, 189, 248, 0.5); color: #ffffff; }
+        .btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
+        .btn-purple { background: rgba(168, 85, 247, 0.16); border-color: rgba(168, 85, 247, 0.45); color: #e9d5ff; }
+        .btn-purple:hover:not(:disabled) { background: rgba(168, 85, 247, 0.28); }
+        .btn-crimson { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.5); color: #fecdd3; }
+        .btn-crimson:hover:not(:disabled) { background: rgba(244, 63, 94, 0.3); }
+        .btn-amber { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+        .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.24); }
+        .btn-ghost { background: rgba(30, 41, 59, 0.65); border-color: rgba(148, 163, 184, 0.25); color: #cbd5e1; padding: 5px 10px; font-size: 11px; }
+        .btn-ghost:hover:not(:disabled) { border-color: var(--cyan); color: #ffffff; }
+        .btn.is-active { box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.45); }
+
+        /* Main Workspace Grid */
+        .workspace-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 16px;
+        }
+        @media (min-width: 1100px) { .workspace-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); } }
+
+        .section-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+        .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+        .section-title { margin: 0; font-size: 14px; font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 8px; }
+        .section-sub { margin: 2px 0 0 0; font-size: 11px; color: var(--text-secondary); }
+
+        /* DAG Canvas & Inspector */
+        .dag-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .dag-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--text-secondary); padding: 6px 10px; background: rgba(6, 10, 19, 0.55); border-radius: var(--radius-sm); border: 1px solid rgba(148, 163, 184, 0.14); }
+        .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+        .dag-stage {
+            position: relative;
+            width: 100%;
+            height: 410px;
+            background: radial-gradient(circle at center, #0e1729 0%, #060a13 100%);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+        #network-graph, #svg-fallback {
+            width: 100%;
+            height: 100%;
+        }
+        .dag-overlay {
+            position: absolute;
+            inset: 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            background: rgba(6, 10, 19, 0.82);
+            color: var(--text-secondary);
+            font-size: 13px;
+            text-align: center;
+            padding: 20px;
+            z-index: 10;
+        }
+        .dag-overlay.visible { display: flex; }
+
+        .inspector-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 10px;
+        }
+        @media (min-width: 720px) { .inspector-grid { grid-template-columns: 1fr 1fr; } }
+
+        .sub-box {
+            background: rgba(6, 10, 19, 0.7);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            font-size: 11px;
+        }
+        .sub-box-title {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            color: var(--cyan);
+            margin-bottom: 6px;
+        }
+        .kv-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.08); }
+        .kv-row:last-child { border-bottom: none; }
+        .kv-k { color: var(--text-muted); flex-shrink: 0; }
+        .kv-v { color: var(--text-primary); text-align: right; overflow-wrap: anywhere; }
+
+        /* Right column Threat Intelligence */
+        .progress-track {
+            width: 100%;
+            height: 12px;
+            background: #060a13;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            border-radius: 999px;
+            overflow: hidden;
+        }
+        .progress-fill { height: 100%; width: 0%; transition: width 0.35s ease, background 0.3s ease; border-radius: 999px; }
+
+        .audit-terminal {
+            background: #050811;
+            border: 1px solid rgba(56, 189, 248, 0.18);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            max-height: 175px;
+            overflow-y: auto;
+            font-size: 11px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        /* Two-column Ops Row (Ingest + Mitigation) */
+        .ops-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+        @media (min-width: 1024px) { .ops-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+        .form-grid { display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 10px; }
+        @media (min-width: 560px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .form-grid-3 { display: grid; grid-template-columns: repeat(1, minmax(0, 1fr)); gap: 10px; }
+        @media (min-width: 560px) { .form-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+        .field label {
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+        .soc-input, .soc-select {
+            width: 100%;
+            background: var(--bg-input);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            color: var(--text-primary);
+            border-radius: var(--radius-sm);
+            padding: 7px 10px;
+            font-size: 12px;
+            font-family: 'JetBrains Mono', monospace;
+            outline: none;
+            transition: border-color 0.15s ease;
+        }
+        .soc-input:focus, .soc-select:focus { border-color: var(--cyan); }
+        .checkbox-label { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+        .checkbox-label input { accent-color: var(--cyan); width: 15px; height: 15px; }
+
+        /* System Health Strip & Latency Bars */
+        .health-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        @media (min-width: 768px) { .health-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media (min-width: 1280px) { .health-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+        .health-tile {
+            background: rgba(6, 10, 19, 0.68);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: var(--radius-sm);
+            padding: 9px 11px;
+            font-size: 11px;
+        }
+        .health-tile-k { color: var(--text-muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+        .health-tile-v { font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; }
+
+        .latency-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 4px;
+            height: 28px;
+            margin-top: 4px;
+        }
+        .lat-bar {
+            flex: 1;
+            min-width: 4px;
+            background: linear-gradient(180deg, var(--cyan), var(--blue));
+            border-radius: 2px 2px 0 0;
+        }
+
+        /* Alerts Table */
+        .filter-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .table-wrap { width: 100%; overflow-x: auto; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: var(--radius-md); }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 820px; }
+        thead tr { background: rgba(6, 10, 19, 0.85); border-bottom: 1px solid rgba(56, 189, 248, 0.18); }
+        th { padding: 9px 12px; text-align: left; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+        td { padding: 9px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.08); color: #e2e8f0; vertical-align: middle; }
+        tbody tr:hover { background: rgba(34, 211, 238, 0.05); }
+
+        .timeline-list { display: flex; flex-direction: column; gap: 5px; max-height: 155px; overflow-y: auto; }
+        .timeline-item { display: flex; justify-content: space-between; gap: 8px; padding: 4px 6px; border-radius: 5px; background: rgba(17, 26, 46, 0.55); border: 1px solid rgba(148, 163, 184, 0.1); }
     </style>
 </head>
-<body class="min-h-screen p-3 sm:p-6 bg-slate-50 text-slate-900">
-    <!-- Readable Error Banner -->
-    <div id="error-banner" class="hidden mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2 font-medium">
-            <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 shrink-0"></i>
-            <span id="error-banner-text"></span>
-        </div>
-        <button onclick="hideError()" class="px-2 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-800 font-semibold">Dismiss</button>
-    </div>
-
-    <!-- Header -->
-    <header class="flex flex-col xl:flex-row items-start xl:items-center justify-between pb-5 border-b border-slate-200 mb-6 gap-4 bg-white p-4 sm:p-5 rounded-2xl border shadow-sm">
-        <div class="flex items-center gap-3 sm:gap-4 min-w-0">
-            <div class="p-3 bg-blue-600 rounded-xl shadow-md shadow-blue-500/20 shrink-0">
-                <i data-lucide="shield-alert" class="w-7 h-7 sm:w-8 sm:h-8 text-white"></i>
+<body>
+    <div class="app-shell">
+        <!-- Error & Success Banners -->
+        <div id="error-banner" class="banner banner-error" role="alert">
+            <div class="banner-left">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span id="error-banner-text" class="banner-text mono"></span>
             </div>
-            <div class="min-w-0">
-                <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2 flex-wrap">
-                    eBPF-GNN
-                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-semibold" id="badge-health">HEALTH: ...</span>
-                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-mono font-semibold" id="badge-telemetry">SOURCE: ...</span>
-                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-semibold" id="badge-k8s-mode">K8s: ...</span>
-                </h1>
-                <p class="text-xs text-slate-500 font-medium mt-0.5">Zero-Day Container Escape &amp; Privilege Escalation Detection in Kubernetes</p>
+            <button onclick="hideError()" class="btn btn-ghost">Dismiss</button>
+        </div>
+
+        <div id="ingest-banner" class="banner banner-success" role="status">
+            <div class="banner-left">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span id="ingest-banner-text" class="banner-text mono"></span>
             </div>
+            <button onclick="hideSuccess()" class="btn btn-ghost">Close</button>
         </div>
 
-        <!-- Scenario Controls -->
-        <div class="flex items-center gap-2 flex-wrap">
-            <button id="btn-sim-nginx" onclick="simulate('nginx')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
-                <i data-lucide="globe" class="w-3.5 h-3.5 text-blue-600"></i> Nginx
-            </button>
-            <button id="btn-sim-redis" onclick="simulate('redis')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
-                <i data-lucide="database" class="w-3.5 h-3.5 text-emerald-600"></i> Redis
-            </button>
-            <button id="btn-sim-cicd" onclick="simulate('cicd')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition flex items-center gap-1.5">
-                <i data-lucide="hammer" class="w-3.5 h-3.5 text-slate-600"></i> CI/CD Build
-            </button>
-            <button id="btn-sim-dirty_pipe" onclick="simulate('dirty_pipe')" class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold rounded-lg border border-rose-200 transition flex items-center gap-1.5">
-                <i data-lucide="flame" class="w-3.5 h-3.5 text-rose-600"></i> Dirty Pipe
-            </button>
-            <button id="btn-sim-runc_leak" onclick="simulate('runc_leak')" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition flex items-center gap-1.5">
-                <i data-lucide="unlock" class="w-3.5 h-3.5 text-amber-600"></i> runc Leak
-            </button>
-            <button id="btn-sim-cgroup_esc" onclick="simulate('cgroup_esc')" class="px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 text-xs font-semibold rounded-lg border border-purple-200 transition flex items-center gap-1.5">
-                <i data-lucide="cpu" class="w-3.5 h-3.5 text-purple-600"></i> CAP_SYS_ADMIN
-            </button>
-            <button id="btn-sim-docker_sock" onclick="simulate('docker_sock')" class="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-800 text-xs font-semibold rounded-lg border border-orange-200 transition flex items-center gap-1.5">
-                <i data-lucide="box" class="w-3.5 h-3.5 text-orange-600"></i> Docker Sock
-            </button>
-            <button id="btn-sim-ptrace" onclick="simulate('ptrace')" class="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold rounded-lg border border-red-200 transition flex items-center gap-1.5">
-                <i data-lucide="syringe" class="w-3.5 h-3.5 text-red-600"></i> ptrace T1055
-            </button>
-        </div>
-    </header>
-
-    <!-- Top KPI Grid -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <div class="light-card p-5 rounded-2xl">
-            <div class="flex items-center justify-between text-slate-500 text-xs mb-1 font-semibold">
-                <span>COLLECTOR MODE</span>
-                <i data-lucide="activity" class="w-4 h-4 text-blue-600"></i>
-            </div>
-            <div class="text-xl font-extrabold text-slate-900 mono" id="kpi-ebpf-mode">Loading...</div>
-            <p class="text-[11px] text-slate-500 mt-1 break-words" id="kpi-ebpf-desc">Checking kernel BTF / ringbuf</p>
-        </div>
-
-        <div class="light-card p-5 rounded-2xl">
-            <div class="flex items-center justify-between text-slate-500 text-xs mb-1 font-semibold">
-                <span>GNN INFERENCE LATENCY</span>
-                <i data-lucide="zap" class="w-4 h-4 text-blue-600"></i>
-            </div>
-            <div class="text-2xl font-extrabold text-blue-600 mono" id="kpi-latency">-- ms</div>
-            <p class="text-[11px] text-slate-500 mt-1" id="kpi-latency-p95">Mean / P95 across session</p>
-        </div>
-
-        <div class="light-card p-5 rounded-2xl alert-secure transition-all duration-300" id="card-status">
-            <div class="flex items-center justify-between text-slate-600 text-xs mb-1 font-semibold">
-                <span>THREAT STATUS</span>
-                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600" id="icon-status"></i>
-            </div>
-            <div class="text-2xl font-extrabold text-emerald-700 mono" id="text-status">SECURE</div>
-            <p class="text-[11px] text-slate-500 mt-1 break-words" id="text-status-desc">Workload within normal bounds</p>
-        </div>
-
-        <div class="light-card p-5 rounded-2xl">
-            <div class="flex items-center justify-between text-slate-500 text-xs mb-1 font-semibold">
-                <span>MODEL VALIDATION F1</span>
-                <i data-lucide="target" class="w-4 h-4 text-indigo-600"></i>
-            </div>
-            <div class="text-2xl font-extrabold text-indigo-600 mono" id="kpi-val-f1">--</div>
-            <p class="text-[11px] text-slate-500 mt-1" id="kpi-alerts-count">0 alerts generated</p>
-        </div>
-    </div>
-
-    <!-- Main Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
-        <!-- Left: Provenance DAG -->
-        <div class="lg:col-span-8 light-card p-4 sm:p-6 rounded-2xl flex flex-col">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
+        <!-- 1. Enterprise SOC Header -->
+        <header class="soc-card soc-header">
+            <div class="brand-wrap">
+                <div class="brand-icon" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        <path d="M9 12l2 2 4-4"/>
+                    </svg>
+                </div>
                 <div>
-                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                        <i data-lucide="git-fork" class="w-5 h-5 text-blue-600 shrink-0"></i>
-                        System Provenance DAG G<sub>t</sub> = (V<sub>t</sub>, E<sub>t</sub>, &phi;<sub>V</sub>, &phi;<sub>E</sub>)
-                    </h2>
-                    <p class="text-xs text-slate-500">Live causal flow of Processes, Files, Namespaces &amp; Sockets</p>
-                </div>
-                <div class="flex items-center gap-3 text-xs font-mono font-medium flex-wrap">
-                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-blue-500"></span> Process</span>
-                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500"></span> File</span>
-                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-purple-500"></span> Namespace</span>
-                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-600"></span> Host Root</span>
-                </div>
-            </div>
-            <div id="network-graph" class="flex-grow shadow-inner"></div>
-        </div>
-
-        <!-- Right: Risk Gauge, MITRE & Audit Log -->
-        <div class="lg:col-span-4 flex flex-col gap-5">
-            <div class="light-card p-5 rounded-2xl">
-                <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center justify-between">
-                    <span>GraphSAGE Breakout Score</span>
-                    <span id="risk-badge" class="px-2.5 py-0.5 rounded text-xs mono font-bold bg-slate-100 text-slate-700 border border-slate-200">0.0%</span>
-                </h3>
-                <div class="w-full bg-slate-100 rounded-full h-4 mb-3 overflow-hidden border border-slate-200">
-                    <div id="risk-bar" class="bg-emerald-500 h-4 rounded-full transition-all duration-500" style="width: 0%"></div>
-                </div>
-                <div class="flex justify-between text-[11px] text-slate-400 mono font-medium">
-                    <span>Benign (0.0)</span>
-                    <span id="threshold-label">Threshold (0.70)</span>
-                    <span>Escape (1.0)</span>
+                    <h1 class="brand-title">
+                        <span>eBPF-GNN</span>
+                        <span class="pill pill-cyan mono" style="font-size:10px;">K8S RUNTIME SOC</span>
+                    </h1>
+                    <p class="brand-sub">Zero-Day Container Escape &amp; Privilege Escalation Detection via Provenance DAG + GraphSAGE</p>
                 </div>
             </div>
 
-            <div class="light-card p-5 rounded-2xl">
-                <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
-                    <i data-lucide="shield" class="w-4 h-4 text-blue-600"></i>
-                    MITRE ATT&amp;CK for Containers
-                </h3>
-                <div class="space-y-2 text-xs">
-                    <div class="flex justify-between gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                        <span class="text-slate-500 font-medium shrink-0">Technique ID:</span>
-                        <span class="font-bold text-slate-900 mono text-right break-words" id="mitre-id">None (Benign)</span>
+            <div class="header-badges">
+                <span id="badge-health" class="pill pill-ok mono"><span class="pulse-dot pulse-live"></span>HEALTH: CHECKING...</span>
+                <span id="badge-telemetry" class="pill pill-cyan mono">SOURCE: synthetic_simulator</span>
+                <span id="badge-collector" class="pill pill-amber mono">COLLECTOR: CHECKING...</span>
+                <span id="badge-k8s-mode" class="pill pill-purple mono">K8s: simulation_dry_run</span>
+                <span id="badge-updated" class="pill pill-muted mono">UPDATED: --</span>
+            </div>
+        </header>
+
+        <!-- 2. Six Runtime Security KPI Cards -->
+        <section class="kpi-grid" aria-label="Runtime Security KPIs">
+            <div class="soc-card kpi-card">
+                <div class="kpi-head"><span>Collector Status</span><span style="color:var(--cyan);">eBPF</span></div>
+                <div id="kpi-ebpf-mode" class="kpi-val mono" style="font-size:16px;">Loading...</div>
+                <div id="kpi-ebpf-desc" class="kpi-sub">Checking Linux BTF &amp; ringbuf...</div>
+            </div>
+
+            <div class="soc-card kpi-card">
+                <div class="kpi-head"><span>GNN Inference Latency</span><span style="color:var(--cyan);">GraphSAGE</span></div>
+                <div id="kpi-latency" class="kpi-val mono" style="color:var(--cyan);">-- ms</div>
+                <div id="kpi-latency-p95" class="kpi-sub">Runtime Mean / P95 pending</div>
+            </div>
+
+            <div id="card-status" class="soc-card kpi-card kpi-status-secure">
+                <div class="kpi-head"><span>Threat Status</span><span id="status-pill-tag" class="mono">LIVE</span></div>
+                <div id="text-status" class="kpi-val mono" style="color:var(--emerald);">SECURE</div>
+                <div id="text-status-desc" class="kpi-sub">Awaiting workload evaluation</div>
+            </div>
+
+            <div class="soc-card kpi-card">
+                <div class="kpi-head"><span>Active Alerts</span><span style="color:var(--amber);">SOC</span></div>
+                <div id="kpi-active-alerts" class="kpi-val mono" style="color:var(--amber);">0</div>
+                <div id="kpi-alerts-count" class="kpi-sub">0 simulations executed</div>
+            </div>
+
+            <div class="soc-card kpi-card">
+                <div class="kpi-head"><span>Detected Attack Events</span><span style="color:var(--crimson);">THREATS</span></div>
+                <div id="kpi-attack-events" class="kpi-val mono" style="color:var(--crimson);">0</div>
+                <div id="kpi-ingested-total" class="kpi-sub">0 total syscalls evaluated</div>
+            </div>
+
+            <div class="soc-card kpi-card">
+                <div class="kpi-head"><span>Mitigation Status</span><span style="color:var(--purple);">DRY-RUN</span></div>
+                <div id="kpi-mitigation-status" class="kpi-val mono" style="font-size:17px; color:var(--purple);">STANDBY</div>
+                <div id="kpi-mitigation-sub" class="kpi-sub">Simulated K8s containment</div>
+            </div>
+        </section>
+
+        <!-- 3. Categorized Eight Scenario Simulation Controls -->
+        <section class="soc-card scenario-panel" aria-label="Telemetry Scenario Simulator Controls">
+            <div class="scenario-group">
+                <span class="scenario-group-label">Benign Kubernetes Workloads (Synthetic Baseline · Zero Quarantine Expected)</span>
+                <div class="btn-row">
+                    <button id="btn-sim-nginx" onclick="simulate('nginx')" class="btn btn-benign">Nginx</button>
+                    <button id="btn-sim-redis" onclick="simulate('redis')" class="btn btn-benign">Redis</button>
+                    <button id="btn-sim-cicd" onclick="simulate('cicd')" class="btn btn-benign">CI/CD Build</button>
+                </div>
+            </div>
+
+            <div class="scenario-group">
+                <span class="scenario-group-label">Container Escape &amp; Privilege Escalation Vectors (Synthetic Attacks)</span>
+                <div class="btn-row">
+                    <button id="btn-sim-dirty_pipe" onclick="simulate('dirty_pipe')" class="btn btn-attack">Dirty Pipe</button>
+                    <button id="btn-sim-runc_leak" onclick="simulate('runc_leak')" class="btn btn-attack">runc Leak</button>
+                    <button id="btn-sim-cgroup_esc" onclick="simulate('cgroup_esc')" class="btn btn-attack">CAP_SYS_ADMIN</button>
+                    <button id="btn-sim-docker_sock" onclick="simulate('docker_sock')" class="btn btn-attack">Docker Sock</button>
+                    <button id="btn-sim-ptrace" onclick="simulate('ptrace')" class="btn btn-attack">ptrace T1055</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 4. Main Workspace: Provenance DAG + Threat Monitoring -->
+        <div class="workspace-grid">
+            <!-- Left: Interactive Provenance DAG -->
+            <section class="soc-card section-card">
+                <div class="section-head">
+                    <div>
+                        <h2 class="section-title">System Provenance DAG</h2>
+                        <p class="section-sub">Causal Graph G(V, E) · Click any node to inspect kernel context, namespace &amp; edge timestamps</p>
                     </div>
-                    <div class="flex justify-between gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                        <span class="text-slate-500 font-medium shrink-0">Tactic:</span>
-                        <span class="font-semibold text-slate-800 text-right break-words" id="mitre-tactic">Normal Operations</span>
-                    </div>
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
-                        <span class="text-slate-500 block mb-1 font-medium">High-Risk Indicators:</span>
-                        <p class="text-slate-700 mono text-[11px] break-words" id="mitre-path">Legitimate microservice syscall pattern.</p>
+                    <div class="dag-toolbar">
+                        <span id="dag-counts" class="pill pill-muted mono">0 nodes · 0 edges</span>
+                        <button id="btn-dag-zoom-in" onclick="dagZoom(1.25)" class="btn btn-ghost" title="Zoom In">+</button>
+                        <button id="btn-dag-zoom-out" onclick="dagZoom(0.8)" class="btn btn-ghost" title="Zoom Out">-</button>
+                        <button id="btn-dag-fit" onclick="dagFit()" class="btn btn-ghost" title="Fit Graph">Fit</button>
+                        <button id="btn-dag-clear" onclick="clearDagView()" class="btn btn-ghost" title="Reset Empty State">Clear</button>
                     </div>
                 </div>
-            </div>
 
-            <div class="light-card p-5 rounded-2xl flex-grow flex flex-col">
-                <h3 class="text-sm font-bold text-slate-800 mb-3 flex items-center gap-2">
-                    <i data-lucide="terminal" class="w-4 h-4 text-purple-600"></i>
-                    Backend Mitigation Audit Stream
-                </h3>
-                <div id="mitigation-log" class="bg-slate-900 p-3.5 rounded-xl flex-grow overflow-y-auto max-h-40 mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800 shadow-inner">
+                <div class="dag-legend">
+                    <span class="legend-item"><span class="legend-dot" style="background:#22d3ee;"></span>Process</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#f59e0b;"></span>File</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#38bdf8;"></span>Socket</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>Namespace</span>
+                    <span class="legend-item"><span class="legend-dot" style="background:#f43f5e;"></span>Host Root / NS</span>
                 </div>
-            </div>
+
+                <div class="dag-stage">
+                    <div id="network-graph"></div>
+                    <svg id="svg-fallback" style="display:none;"></svg>
+
+                    <div id="dag-empty-state" class="dag-overlay visible">
+                        <strong style="color:var(--text-primary);">No Provenance Graph Loaded</strong>
+                        <span>Select a benign/attack scenario above or submit a custom event to visualize causal lineage.</span>
+                    </div>
+
+                    <div id="dag-loading-state" class="dag-overlay">
+                        <strong style="color:var(--cyan);">Running GraphSAGE Inference &amp; Building DAG...</strong>
+                        <span id="dag-loading-scenario" class="mono"></span>
+                    </div>
+
+                    <div id="dag-error-state" class="dag-overlay">
+                        <strong style="color:var(--crimson);">Graph Rendering / Telemetry Error</strong>
+                        <span id="dag-error-msg" class="mono"></span>
+                    </div>
+                </div>
+
+                <div class="inspector-grid">
+                    <div class="sub-box">
+                        <div class="sub-box-title">Selected Node Inspector</div>
+                        <div id="node-inspector-body" class="mono" style="color:var(--text-secondary);">
+                            Click a node in the Provenance DAG to view PID, UID, capabilities, namespace inode, and path.
+                        </div>
+                    </div>
+                    <div class="sub-box">
+                        <div class="sub-box-title">Causal Edge &amp; Event Relationships</div>
+                        <div id="edge-timeline-body" class="timeline-list mono" style="color:var(--text-secondary);">
+                            <div>No causal edges evaluated yet.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right: Dedicated Threat Intelligence & Incident Panel -->
+            <section class="soc-card section-card">
+                <div class="section-head">
+                    <div>
+                        <h2 class="section-title">Threat Intelligence &amp; Classification</h2>
+                        <p class="section-sub">PyTorch GraphSAGE scoring, MITRE ATT&amp;CK attribution &amp; dry-run containment log</p>
+                    </div>
+                    <span id="ti-class-badge" class="pill pill-ok mono">SECURE</span>
+                </div>
+
+                <div class="sub-box">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <span style="font-weight:700; color:var(--text-primary);">GraphSAGE Breakout Confidence</span>
+                        <span id="risk-badge" class="pill pill-muted mono">0.0%</span>
+                    </div>
+                    <div class="progress-track">
+                        <div id="risk-bar" class="progress-fill" style="background:var(--emerald); width:0%;"></div>
+                    </div>
+                    <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:10px; color:var(--text-muted);" class="mono">
+                        <span>0.0 Benign</span>
+                        <span id="threshold-label">Decision Threshold (0.70)</span>
+                        <span>1.0 Escape</span>
+                    </div>
+                </div>
+
+                <div class="sub-box">
+                    <div class="sub-box-title">Active Evaluation Summary</div>
+                    <div class="kv-row"><span class="kv-k">Pod / Namespace</span><span id="ti-pod-ns" class="kv-v mono">--</span></div>
+                    <div class="kv-row"><span class="kv-k">MITRE Technique</span><span id="mitre-id" class="kv-v mono">None (Benign)</span></div>
+                    <div class="kv-row"><span class="kv-k">MITRE Tactic</span><span id="mitre-tactic" class="kv-v">Normal Operations</span></div>
+                    <div class="kv-row"><span class="kv-k">Policy / Mode</span><span id="ti-policy" class="kv-v mono">None · simulation_dry_run</span></div>
+                    <div class="kv-row"><span class="kv-k">Detected At (UTC)</span><span id="ti-timestamp" class="kv-v mono">--</span></div>
+                    <div style="margin-top:8px;">
+                        <div style="color:var(--text-muted); font-size:10px; text-transform:uppercase; margin-bottom:3px;">Observed Risk Indicators</div>
+                        <div id="mitre-path" class="mono" style="color:var(--text-secondary); overflow-wrap:anywhere;">Awaiting evaluation...</div>
+                    </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:6px; flex-grow:1;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="sub-box-title" style="margin:0;">Mitigation &amp; Event Audit Stream (Dry-Run)</span>
+                        <button onclick="document.getElementById('mitigation-log').innerHTML=''" class="btn btn-ghost">Clear Log</button>
+                    </div>
+                    <div id="mitigation-log" class="audit-terminal mono"></div>
+                </div>
+            </section>
         </div>
-    </div>
 
-    <!-- Interactive Telemetry Submission & Mitigation Controls -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        <!-- Event Submission Form -->
-        <div class="light-card p-5 rounded-2xl">
-            <h2 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                <i data-lucide="send" class="w-4 h-4 text-blue-600"></i>
-                Live Telemetry Event Ingestion (<span class="mono text-xs text-slate-500">POST /api/events</span>)
-            </h2>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Pod Name</label>
-                    <input id="ev-pod" type="text" value="custom-workload-pod" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
+        <!-- 5. Custom Telemetry Ingestion + Dedicated Mitigation Controls -->
+        <div class="ops-grid">
+            <!-- Custom Event Ingestion -->
+            <section class="soc-card section-card">
+                <div class="section-head">
+                    <div>
+                        <h2 class="section-title">Custom Telemetry Event Ingestion</h2>
+                        <p class="section-sub">Submits live kernel-schema events to <span class="mono">POST /api/events</span> for real-time GraphSAGE scoring</p>
+                    </div>
+                    <span class="pill pill-cyan mono">API INGEST</span>
                 </div>
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Namespace</label>
-                    <input id="ev-ns" type="text" value="production" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
+
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="ev-pod">Pod Name (RFC 1123)</label>
+                        <input id="ev-pod" type="text" value="custom-workload-pod" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-ns">Namespace</label>
+                        <input id="ev-ns" type="text" value="production" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-type">Syscall Event Type</label>
+                        <select id="ev-type" class="soc-select">
+                            <option value="1">1 - EXECVE</option>
+                            <option value="2">2 - SETNS (Namespace Hop)</option>
+                            <option value="3">3 - VFS_WRITE</option>
+                            <option value="4">4 - PTRACE</option>
+                            <option value="5">5 - CLONE (Process Fork)</option>
+                            <option value="6">6 - SOCK_CREATE</option>
+                            <option value="7">7 - MOUNT</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="ev-comm">Process Command (comm)</label>
+                        <input id="ev-comm" type="text" value="python3" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-pid">Process PID</label>
+                        <input id="ev-pid" type="number" min="1" value="4120" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-ppid">Parent PID (PPID)</label>
+                        <input id="ev-ppid" type="number" min="0" value="1" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-uid">User UID</label>
+                        <input id="ev-uid" type="number" min="0" value="1000" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="ev-path">Target Path / Binary</label>
+                        <input id="ev-path" type="text" value="/usr/bin/python3" class="soc-input">
+                    </div>
                 </div>
+
+                <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding-top:8px; border-top:1px solid rgba(148,163,184,0.12);">
+                    <div style="display:flex; flex-wrap:wrap; gap:14px;">
+                        <label class="checkbox-label">
+                            <input id="ev-host-ns" type="checkbox">
+                            Host Namespace (UID 0 + CAP_SYS_ADMIN)
+                        </label>
+                        <label class="checkbox-label">
+                            <input id="ev-cap-ptrace" type="checkbox">
+                            CAP_SYS_PTRACE
+                        </label>
+                    </div>
+                    <button id="btn-submit-event" onclick="submitCustomEvent()" class="btn btn-primary">Submit Telemetry Event</button>
+                </div>
+            </section>
+
+            <!-- Dedicated Containment Panel -->
+            <section class="soc-card section-card">
+                <div class="section-head">
+                    <div>
+                        <h2 class="section-title">Kubernetes Containment Controls</h2>
+                        <p class="section-sub">Executes <span class="mono">POST /api/mitigate</span> · All cluster actions clearly run in <strong>simulation / dry-run</strong> mode</p>
+                    </div>
+                    <span class="pill pill-amber mono">SIMULATED DRY-RUN</span>
+                </div>
+
+                <div class="form-grid-3">
+                    <div class="field">
+                        <label for="mit-pod">Target Pod</label>
+                        <input id="mit-pod" type="text" value="suspect-pod-01" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="mit-ns">Namespace</label>
+                        <input id="mit-ns" type="text" value="production" class="soc-input">
+                    </div>
+                    <div class="field">
+                        <label for="mit-score">Breakout Score [0-1]</label>
+                        <input id="mit-score" type="number" step="0.01" min="0" max="1" value="0.92" class="soc-input">
+                    </div>
+                </div>
+
+                <input id="mit-policy" type="hidden" value="QUARANTINE_ISOLATE">
+
+                <div class="sub-box">
+                    <div class="sub-box-title">Select &amp; Execute Containment Policy (Dry-Run)</div>
+                    <div class="btn-row">
+                        <button id="btn-mit-isolate" onclick="runPolicyAction('mitigate', 'QUARANTINE_ISOLATE')" class="btn btn-purple">QUARANTINE_ISOLATE</button>
+                        <button id="btn-mit-evict" onclick="runPolicyAction('mitigate', 'QUARANTINE_AND_EVICT')" class="btn btn-crimson">QUARANTINE_AND_EVICT</button>
+                        <button id="btn-mit-alert" onclick="runPolicyAction('mitigate', 'ALERT_ONLY')" class="btn btn-amber">ALERT_ONLY</button>
+                        <button id="btn-exec-rollback" onclick="runPolicyAction('rollback', null)" class="btn btn-ghost">ROLLBACK</button>
+                    </div>
+                </div>
+
+                <div class="sub-box" style="flex-grow:1;">
+                    <div class="sub-box-title">Last Containment Result</div>
+                    <div id="mitigation-result-box" class="mono" style="color:var(--text-secondary);">
+                        No manual containment action executed in this session.
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- 6. System Health & Offline Validation Status -->
+        <section class="soc-card section-card" aria-label="System Health and Monitoring">
+            <div class="section-head">
                 <div>
-                    <label class="block text-slate-600 font-medium mb-1">Syscall Event Type</label>
-                    <select id="ev-type" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
-                        <option value="1">1 - EXECVE</option>
-                        <option value="2">2 - SETNS (Namespace Hop)</option>
-                        <option value="3">3 - VFS_WRITE</option>
-                        <option value="4">4 - PTRACE</option>
-                        <option value="6">6 - SOCK_CREATE</option>
-                        <option value="7">7 - MOUNT</option>
+                    <h2 class="section-title">System Health &amp; Telemetry Diagnostics</h2>
+                    <p class="section-sub">Live backend availability, model/corpus status &amp; clear separation of offline checkpoint validation vs. live runtime stats</p>
+                </div>
+                <button id="btn-refresh-health" onclick="refreshHealthAndMetrics()" class="btn btn-ghost">Check Health</button>
+            </div>
+
+            <div class="health-grid mono">
+                <div class="health-tile">
+                    <div class="health-tile-k">Backend API</div>
+                    <div id="sys-api-status" class="health-tile-v" style="color:var(--emerald);">CHECKING...</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">GNN Checkpoint</div>
+                    <div id="sys-model-status" class="health-tile-v">--</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">Collector Mode</div>
+                    <div id="sys-collector-mode" class="health-tile-v">--</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">Telemetry Source</div>
+                    <div id="sys-telemetry-src" class="health-tile-v">synthetic_simulator</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">Dataset Corpus</div>
+                    <div id="sys-dataset-status" class="health-tile-v">--</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">Kubernetes Mode</div>
+                    <div id="sys-k8s-mode" class="health-tile-v">simulation_dry_run</div>
+                </div>
+                <div class="health-tile">
+                    <div class="health-tile-k">Offline Val Benchmark</div>
+                    <div id="sys-offline-val" class="health-tile-v" style="color:var(--purple);">--</div>
+                </div>
+            </div>
+
+            <div class="sub-box">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="sub-box-title" style="margin:0;">Recent Inference Latency Trace (ms)</span>
+                    <span id="sys-latency-summary" class="mono" style="color:var(--text-secondary);">Mean: -- | P95: --</span>
+                </div>
+                <div id="latency-bars" class="latency-bars"></div>
+            </div>
+        </section>
+
+        <!-- 7. Alert & Containment Audit History Table -->
+        <section class="soc-card section-card">
+            <div class="section-head">
+                <div>
+                    <h2 class="section-title">Alert &amp; Containment Audit History</h2>
+                    <p class="section-sub">Filter historical breakout incidents and simulated dry-run containment records</p>
+                </div>
+                <div class="filter-row">
+                    <select id="alert-filter-mitre" onchange="renderAlertsTable()" class="soc-select" style="width:auto;">
+                        <option value="ALL">All Techniques &amp; Policies</option>
+                        <option value="T1068">T1068 (Privilege Escalation)</option>
+                        <option value="T1611">T1611 (Escape to Host)</option>
+                        <option value="T1610">T1610 (Deploy Container)</option>
+                        <option value="T1055">T1055 (Process Injection)</option>
                     </select>
-                </div>
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Process / Target Path</label>
-                    <input id="ev-path" type="text" value="/usr/bin/python3" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
+                    <input id="alert-filter-search" oninput="renderAlertsTable()" type="text" placeholder="Filter pod or scenario..." class="soc-input" style="width:190px;">
+                    <button id="btn-refresh-alerts" onclick="refreshAlerts()" class="btn btn-ghost">Refresh</button>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3 mt-3 pt-3 border-t border-slate-100 text-xs">
-                <label class="inline-flex items-center gap-2 text-slate-700 font-medium cursor-pointer">
-                    <input id="ev-host-ns" type="checkbox" class="rounded border-slate-300 text-blue-600">
-                    Host Namespace (UID 0 + CAP_SYS_ADMIN)
-                </label>
-                <button id="btn-submit-event" onclick="submitCustomEvent()" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm transition">
-                    Submit Telemetry Event
-                </button>
-            </div>
-        </div>
 
-        <!-- Manual Mitigation & Rollback Controls -->
-        <div class="light-card p-5 rounded-2xl">
-            <h2 class="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-                <i data-lucide="sliders" class="w-4 h-4 text-rose-600"></i>
-                Kubernetes Mitigation Controls (<span class="mono text-xs text-slate-500">POST /api/mitigate</span>)
-            </h2>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Target Pod</label>
-                    <input id="mit-pod" type="text" value="suspect-pod-01" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
-                </div>
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Namespace</label>
-                    <input id="mit-ns" type="text" value="production" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
-                </div>
-                <div>
-                    <label class="block text-slate-600 font-medium mb-1">Policy</label>
-                    <select id="mit-policy" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 mono text-slate-800 bg-slate-50">
-                        <option value="QUARANTINE_ISOLATE">QUARANTINE_ISOLATE</option>
-                        <option value="QUARANTINE_AND_EVICT">QUARANTINE_AND_EVICT</option>
-                        <option value="ALERT_ONLY">ALERT_ONLY</option>
-                    </select>
-                </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Timestamp (UTC)</th>
+                            <th>Pod / Namespace</th>
+                            <th>Scenario</th>
+                            <th>Score</th>
+                            <th>MITRE ATT&amp;CK</th>
+                            <th>Classification</th>
+                            <th>Policy / Mode</th>
+                            <th>Latency</th>
+                        </tr>
+                    </thead>
+                    <tbody id="alerts-tbody" class="mono">
+                        <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:18px;">No anomaly alerts yet. Trigger an exploit scenario above.</td></tr>
+                    </tbody>
+                </table>
             </div>
-            <div class="flex flex-wrap items-center justify-end gap-2.5 mt-3 pt-3 border-t border-slate-100 text-xs">
-                <button id="btn-exec-mitigate" onclick="triggerManualMitigation('mitigate')" class="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-lg shadow-sm transition">
-                    Execute Mitigation
-                </button>
-                <button id="btn-exec-rollback" onclick="triggerManualMitigation('rollback')" class="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold rounded-lg border border-slate-300 transition">
-                    Rollback Quarantine
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Bottom: Live Alerts & Mitigation History Table -->
-    <div class="light-card p-4 sm:p-6 rounded-2xl">
-        <div class="flex items-center justify-between mb-4 gap-3 flex-wrap">
-            <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                <i data-lucide="list-checks" class="w-5 h-5 text-blue-600 shrink-0"></i>
-                Real-Time Alert &amp; Containment Audit History
-            </h2>
-            <button id="btn-refresh-alerts" onclick="refreshAlerts()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300">Refresh</button>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                    <tr class="border-b border-slate-200 text-slate-500 uppercase tracking-wider">
-                        <th class="py-2 px-3">Pod / Namespace</th>
-                        <th class="py-2 px-3">Scenario</th>
-                        <th class="py-2 px-3">GNN Score</th>
-                        <th class="py-2 px-3">MITRE ID</th>
-                        <th class="py-2 px-3">Policy</th>
-                        <th class="py-2 px-3">Mode</th>
-                        <th class="py-2 px-3">Status</th>
-                        <th class="py-2 px-3">Mitigation Latency</th>
-                    </tr>
-                </thead>
-                <tbody id="alerts-tbody" class="divide-y divide-slate-100 mono">
-                    <tr><td colspan="8" class="py-4 text-center text-slate-400">No anomaly alerts yet. Trigger an exploit scenario above.</td></tr>
-                </tbody>
-            </table>
-        </div>
+        </section>
     </div>
 
     <script>
-        lucide.createIcons();
         let network = null;
-        let nodesDataset = new vis.DataSet();
-        let edgesDataset = new vis.DataSet();
+        let nodesDataset = null;
+        let edgesDataset = null;
+        let cachedGraph = { nodes: [], edges: [] };
+        let cachedAlerts = [];
+        let isScenarioRunning = false;
+        let currentTelemetrySource = 'synthetic_simulator';
 
         function showError(msg) {
-            const banner = document.getElementById('error-banner');
+            const el = document.getElementById('error-banner');
             document.getElementById('error-banner-text').textContent = msg;
-            banner.classList.remove('hidden');
+            el.classList.add('visible');
         }
-
         function hideError() {
-            document.getElementById('error-banner').classList.add('hidden');
+            document.getElementById('error-banner').classList.remove('visible');
+        }
+        function showSuccess(msg) {
+            const el = document.getElementById('ingest-banner');
+            document.getElementById('ingest-banner-text').textContent = msg;
+            el.classList.add('visible');
+        }
+        function hideSuccess() {
+            document.getElementById('ingest-banner').classList.remove('visible');
         }
 
-        function appendLog(text, colorClass) {
-            const logEl = document.getElementById('mitigation-log');
-            const div = document.createElement('div');
-            div.className = colorClass;
-            div.textContent = text;
-            logEl.appendChild(div);
-            logEl.scrollTop = logEl.scrollHeight;
+        function appendLog(text, color) {
+            const box = document.getElementById('mitigation-log');
+            const line = document.createElement('div');
+            line.style.color = color || '#cbd5e1';
+            line.textContent = text;
+            box.appendChild(line);
+            while (box.children.length > 80) {
+                box.removeChild(box.firstChild);
+            }
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function formatShortTime(isoStr) {
+            if (!isoStr) return '--';
+            const d = new Date(isoStr);
+            return Number.isNaN(d.getTime()) ? String(isoStr) : d.toISOString().replace('T', ' ').slice(0, 19) + 'Z';
         }
 
         function initGraph() {
+            if (typeof vis === 'undefined' || !vis.Network) {
+                document.getElementById('network-graph').style.display = 'none';
+                document.getElementById('svg-fallback').style.display = 'block';
+                return;
+            }
+            nodesDataset = new vis.DataSet();
+            edgesDataset = new vis.DataSet();
             const container = document.getElementById('network-graph');
-            const data = { nodes: nodesDataset, edges: edgesDataset };
             const options = {
+                autoResize: true,
+                interaction: { hover: true, zoomView: true, dragView: true, navigationButtons: false },
                 nodes: {
                     shape: 'dot',
                     size: 18,
-                    font: { size: 12, color: '#0F172A', face: 'JetBrains Mono', strokeWidth: 3, strokeColor: '#FFFFFF' },
                     borderWidth: 2,
+                    font: { size: 12, color: '#f1f5f9', face: 'JetBrains Mono', strokeWidth: 3, strokeColor: '#060a13' }
                 },
                 edges: {
                     width: 2,
-                    color: { color: '#94A3B8', highlight: '#0284C7' },
-                    arrows: { to: { enabled: true, scaleFactor: 0.8 } },
-                    font: { size: 10, color: '#475569', face: 'JetBrains Mono', background: '#F8FAFC' },
-                    smooth: { type: 'cubicBezier' }
+                    color: { color: '#475569', highlight: '#22d3ee', hover: '#38bdf8' },
+                    arrows: { to: { enabled: true, scaleFactor: 0.75 } },
+                    font: { size: 10, color: '#94a3b8', face: 'JetBrains Mono', background: '#0b1120', strokeWidth: 0 },
+                    smooth: { type: 'cubicBezier', roundness: 0.35 }
                 },
                 physics: {
-                    stabilization: false,
-                    barnesHut: { gravitationalConstant: -2800, springLength: 100 }
+                    enabled: true,
+                    stabilization: { enabled: true, iterations: 120, updateInterval: 25 },
+                    barnesHut: { gravitationalConstant: -2600, centralGravity: 0.35, springLength: 115 }
                 }
             };
-            network = new vis.Network(container, data, options);
+            network = new vis.Network(container, { nodes: nodesDataset, edges: edgesDataset }, options);
+            network.on('selectNode', (params) => {
+                if (params.nodes && params.nodes.length > 0) {
+                    const node = cachedGraph.nodes.find(n => n.id === params.nodes[0]);
+                    if (node) showNodeInspector(node);
+                }
+            });
+            network.on('deselectNode', () => {
+                document.getElementById('node-inspector-body').textContent =
+                    'Click a node in the Provenance DAG to view PID, UID, capabilities, namespace inode, and path.';
+            });
+        }
+
+        function nodeColorSpec(n) {
+            if (n.is_host_ns) return { background: '#f43f5e', border: '#fda4af' };
+            if (n.type === 'FILE') return { background: '#f59e0b', border: '#fde68a' };
+            if (n.type === 'NAMESPACE') return { background: '#a855f7', border: '#e9d5ff' };
+            if (n.type === 'SOCKET') return { background: '#38bdf8', border: '#bae6fd' };
+            return { background: '#22d3ee', border: '#a5f3fc' };
+        }
+
+        function renderDag(graph) {
+            cachedGraph = graph || { nodes: [], edges: [] };
+            const nCount = cachedGraph.nodes.length;
+            const eCount = cachedGraph.edges.length;
+            document.getElementById('dag-counts').textContent = `${nCount} nodes · ${eCount} edges`;
+            document.getElementById('dag-error-state').classList.remove('visible');
+
+            if (nCount === 0) {
+                if (nodesDataset) nodesDataset.clear();
+                if (edgesDataset) edgesDataset.clear();
+                document.getElementById('dag-empty-state').classList.add('visible');
+                renderEdgeTimeline([]);
+                return;
+            }
+            document.getElementById('dag-empty-state').classList.remove('visible');
+
+            if (network && nodesDataset && edgesDataset) {
+                nodesDataset.clear();
+                edgesDataset.clear();
+                nodesDataset.add(cachedGraph.nodes.map(n => {
+                    const c = nodeColorSpec(n);
+                    return {
+                        id: n.id,
+                        label: n.label,
+                        color: { background: c.background, border: c.border, highlight: { background: '#ffffff', border: c.background } },
+                    };
+                }));
+                edgesDataset.add(cachedGraph.edges.map((e, idx) => ({
+                    id: `e_${idx}`,
+                    from: e.from,
+                    to: e.to,
+                    label: e.label,
+                })));
+                network.stabilize(80);
+                setTimeout(() => { if (network) network.fit({ animation: { duration: 250, easingFunction: 'easeInOutQuad' } }); }, 60);
+            } else {
+                renderSvgFallback(cachedGraph);
+            }
+            showNodeInspector(cachedGraph.nodes[0]);
+            renderEdgeTimeline(cachedGraph.edges);
+        }
+
+        function renderSvgFallback(graph) {
+            const svg = document.getElementById('svg-fallback');
+            svg.innerHTML = '';
+            const w = svg.clientWidth || 680;
+            const h = svg.clientHeight || 400;
+            const n = graph.nodes.length;
+            const pos = {};
+            graph.nodes.forEach((node, i) => {
+                const angle = (2 * Math.PI * i) / Math.max(n, 1);
+                pos[node.id] = {
+                    x: w / 2 + Math.cos(angle) * Math.min(w, h) * 0.32,
+                    y: h / 2 + Math.sin(angle) * Math.min(w, h) * 0.32,
+                };
+            });
+            graph.edges.forEach(e => {
+                const a = pos[e.from], b = pos[e.to];
+                if (!a || !b) return;
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', a.x); line.setAttribute('y1', a.y);
+                line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+                line.setAttribute('stroke', '#475569'); line.setAttribute('stroke-width', '2');
+                svg.appendChild(line);
+            });
+            graph.nodes.forEach(node => {
+                const p = pos[node.id];
+                const c = nodeColorSpec(node);
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.style.cursor = 'pointer';
+                g.onclick = () => showNodeInspector(node);
+                const circ = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circ.setAttribute('cx', p.x); circ.setAttribute('cy', p.y); circ.setAttribute('r', '14');
+                circ.setAttribute('fill', c.background); circ.setAttribute('stroke', c.border); circ.setAttribute('stroke-width', '2');
+                const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                txt.setAttribute('x', p.x); txt.setAttribute('y', p.y + 26);
+                txt.setAttribute('fill', '#e2e8f0'); txt.setAttribute('font-size', '11'); txt.setAttribute('text-anchor', 'middle');
+                txt.textContent = node.label;
+                g.appendChild(circ); g.appendChild(txt); svg.appendChild(g);
+            });
+        }
+
+        function showNodeInspector(node) {
+            const box = document.getElementById('node-inspector-body');
+            box.innerHTML = '';
+            const rows = [
+                ['Entity / ID', `${node.type} (${node.id})`],
+                ['Label / Binary', node.comm || node.path || node.raw_label || '--'],
+                ['PID / PPID', node.pid !== null && node.pid !== undefined ? `${node.pid} / ${node.ppid ?? '--'}` : 'N/A'],
+                ['UID / GID', node.uid !== null && node.uid !== undefined ? `${node.uid} / ${node.gid ?? '--'}` : 'N/A'],
+                ['Namespace Inode', `${node.mnt_ns_id ?? '--'} ${node.is_host_ns ? '[HOST_NS]' : '[ISOLATED]'}`],
+                ['Capabilities', (node.capabilities && node.capabilities.length) ? node.capabilities.join(', ') : (node.cap_effective_hex || 'None')],
+            ];
+            rows.forEach(([k, v]) => {
+                const div = document.createElement('div');
+                div.className = 'kv-row';
+                div.innerHTML = `<span class="kv-k">${k}</span><span class="kv-v"></span>`;
+                div.querySelector('.kv-v').textContent = String(v);
+                box.appendChild(div);
+            });
+        }
+
+        function renderEdgeTimeline(edges) {
+            const el = document.getElementById('edge-timeline-body');
+            el.innerHTML = '';
+            if (!edges || edges.length === 0) {
+                el.textContent = 'No causal edges evaluated yet.';
+                return;
+            }
+            edges.forEach(e => {
+                const item = document.createElement('div');
+                item.className = 'timeline-item';
+                const left = document.createElement('span');
+                left.textContent = `${e.from} --[${e.label}]--> ${e.to}`;
+                const right = document.createElement('span');
+                right.style.color = '#64748b';
+                right.style.flexShrink = '0';
+                right.textContent = formatShortTime(e.timestamp_iso).slice(11);
+                item.appendChild(left);
+                item.appendChild(right);
+                el.appendChild(item);
+            });
+        }
+
+        function dagZoom(factor) {
+            if (network) network.moveTo({ scale: Math.max(0.25, Math.min(3.5, network.getScale() * factor)) });
+        }
+        function dagFit() {
+            if (network) network.fit({ animation: { duration: 250 } });
+        }
+        function clearDagView() {
+            renderDag({ nodes: [], edges: [] });
+        }
+
+        function setScenarioLoading(running, scenarioName) {
+            isScenarioRunning = running;
+            document.querySelectorAll('.btn-benign, .btn-attack').forEach(b => { b.disabled = running; });
+            const loader = document.getElementById('dag-loading-state');
+            if (running) {
+                document.getElementById('dag-loading-scenario').textContent = `Evaluating '${scenarioName}'...`;
+                loader.classList.add('visible');
+            } else {
+                loader.classList.remove('visible');
+            }
         }
 
         async function refreshHealthAndMetrics() {
             try {
-                const [healthRes, metricsRes] = await Promise.all([
-                    fetch('/api/health'),
-                    fetch('/api/metrics')
-                ]);
+                const [healthRes, metricsRes] = await Promise.all([fetch('/api/health'), fetch('/api/metrics')]);
+                if (!healthRes.ok || !metricsRes.ok) throw new Error(`HTTP ${healthRes.status}/${metricsRes.status}`);
                 const health = await healthRes.json();
                 const metrics = await metricsRes.json();
 
-                document.getElementById('badge-health').textContent =
-                    `HEALTH: ${health.status.toUpperCase()} (${health.model_loaded ? 'GNN' : 'NO-MODEL'})`;
-                document.getElementById('badge-k8s-mode').textContent = `K8s: ${health.k8s_execution_mode}`;
+                const hBadge = document.getElementById('badge-health');
+                hBadge.className = 'pill pill-ok mono';
+                hBadge.innerHTML = `<span class="pulse-dot pulse-live"></span>HEALTH: ${health.status.toUpperCase()} (${health.model_loaded ? 'GNN' : 'NO-MODEL'})`;
+
                 const ebpfSupported = health.ebpf_environment && health.ebpf_environment.supported;
-                document.getElementById('kpi-ebpf-mode').textContent = ebpfSupported ? 'LIVE KERNEL eBPF' : `SIMULATOR (${health.ebpf_environment.os})`;
+                const collectorLabel = ebpfSupported ? 'LIVE KERNEL eBPF' : `SIMULATOR (${health.ebpf_environment.os})`;
+                document.getElementById('badge-collector').textContent = `COLLECTOR: ${collectorLabel}`;
+                document.getElementById('badge-k8s-mode').textContent = `K8s: ${health.k8s_execution_mode}`;
+                document.getElementById('badge-updated').textContent = `UPDATED: ${formatShortTime(metrics.last_updated_utc)}`;
+
+                document.getElementById('kpi-ebpf-mode').textContent = collectorLabel;
                 document.getElementById('kpi-ebpf-desc').textContent = ebpfSupported
                     ? 'Attached to /sys/fs/bpf ringbuf'
                     : (health.ebpf_environment.reasons[0] || 'Non-Linux host');
 
-                const ckpt = metrics.checkpoint_metrics || {};
-                if (ckpt.f1 !== undefined) {
-                    document.getElementById('kpi-val-f1').textContent = `${(ckpt.f1 * 100).toFixed(1)}%`;
-                } else {
-                    document.getElementById('kpi-val-f1').textContent = 'N/A';
-                }
-                document.getElementById('kpi-alerts-count').textContent =
-                    `${metrics.anomalies_detected} alerts / ${metrics.total_simulations} runs`;
+                document.getElementById('kpi-active-alerts').textContent = String(metrics.active_alerts || 0);
+                document.getElementById('kpi-alerts-count').textContent = `${metrics.total_simulations || 0} evaluations executed`;
+                document.getElementById('kpi-attack-events').textContent = String(metrics.anomalies_detected || 0);
+                document.getElementById('kpi-ingested-total').textContent = `${metrics.total_events_ingested || 0} syscalls evaluated`;
+                document.getElementById('kpi-mitigation-status').textContent = metrics.last_mitigation_status || 'STANDBY';
+                document.getElementById('kpi-mitigation-sub').textContent = `Mode: ${metrics.k8s_execution_mode} · ${metrics.mitigations_executed || 0} runs`;
+
                 if (metrics.mean_latency_ms > 0) {
-                    document.getElementById('kpi-latency-p95').textContent =
-                        `Mean ${metrics.mean_latency_ms.toFixed(2)}ms | P95 ${metrics.p95_latency_ms.toFixed(2)}ms`;
+                    document.getElementById('kpi-latency-p95').textContent = `Mean ${metrics.mean_latency_ms.toFixed(2)}ms · P95 ${metrics.p95_latency_ms.toFixed(2)}ms`;
+                    document.getElementById('sys-latency-summary').textContent = `Mean: ${metrics.mean_latency_ms.toFixed(2)}ms | P95: ${metrics.p95_latency_ms.toFixed(2)}ms`;
                 }
+
+                // System Health Section
+                const apiEl = document.getElementById('sys-api-status');
+                apiEl.textContent = `ONLINE (HTTP 200)`;
+                apiEl.style.color = 'var(--emerald)';
+                document.getElementById('sys-model-status').textContent = health.model_loaded ? `LOADED (${health.device})` : 'MISSING';
+                document.getElementById('sys-collector-mode').textContent = collectorLabel;
+                document.getElementById('sys-telemetry-src').textContent = currentTelemetrySource;
+                document.getElementById('sys-dataset-status').textContent = health.dataset_loaded ? `CORPUS (${health.dataset_samples} graphs)` : 'NOT LOADED';
+                document.getElementById('sys-k8s-mode').textContent = health.k8s_execution_mode;
+
+                const ckpt = metrics.checkpoint_metrics || {};
+                document.getElementById('sys-offline-val').textContent = ckpt.f1 !== undefined
+                    ? `Val F1 ${(ckpt.f1 * 100).toFixed(1)}% (Offline Static)`
+                    : 'N/A';
+
+                renderLatencyBars(metrics.recent_latencies_ms || []);
             } catch (e) {
-                showError(`Failed to fetch health/metrics: ${e}`);
+                const hBadge = document.getElementById('badge-health');
+                hBadge.className = 'pill pill-crimson mono';
+                hBadge.innerHTML = `<span class="pulse-dot"></span>API: UNREACHABLE`;
+                const apiEl = document.getElementById('sys-api-status');
+                apiEl.textContent = 'UNREACHABLE';
+                apiEl.style.color = 'var(--crimson)';
+                showError(`Backend health check failed: ${e.message || e}`);
             }
+        }
+
+        function renderLatencyBars(latencies) {
+            const box = document.getElementById('latency-bars');
+            box.innerHTML = '';
+            if (!latencies.length) return;
+            const maxVal = Math.max(...latencies, 5.0);
+            latencies.forEach(v => {
+                const bar = document.createElement('div');
+                bar.className = 'lat-bar';
+                bar.style.height = `${Math.max(12, Math.round((v / maxVal) * 100))}%`;
+                bar.title = `${v.toFixed(2)} ms`;
+                box.appendChild(bar);
+            });
         }
 
         async function refreshAlerts() {
             try {
                 const res = await fetch('/api/alerts');
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                const tbody = document.getElementById('alerts-tbody');
-                tbody.innerHTML = '';
-                if (!data.alerts || data.alerts.length === 0) {
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = '<td colspan="8" class="py-4 text-center text-slate-400">No anomaly alerts yet. Trigger an exploit scenario above.</td>';
-                    tbody.appendChild(tr);
-                    return;
-                }
-                data.alerts.slice(0, 15).forEach(a => {
-                    const tr = document.createElement('tr');
-                    const cols = [
-                        `${a.pod_name} (${a.namespace})`,
-                        a.scenario,
-                        `${(Number(a.breakout_score ?? 0) * 100).toFixed(1)}%`,
-                        `${a.mitre_id} - ${a.mitre_name}`,
-                        a.policy,
-                        a.execution_mode,
-                        a.mitigation_status,
-                        `${Number(a.mitigation_latency_ms ?? 0).toFixed(2)} ms`
-                    ];
-                    cols.forEach((val, idx) => {
-                        const td = document.createElement('td');
-                        td.className = idx === 6 ? 'py-2 px-3 font-bold text-rose-700' : 'py-2 px-3 text-slate-700';
-                        td.textContent = val;
-                        tr.appendChild(td);
-                    });
-                    tbody.appendChild(tr);
-                });
+                cachedAlerts = data.alerts || [];
+                renderAlertsTable();
             } catch (e) {
-                showError(`Failed to load alert history: ${e}`);
+                showError(`Failed to load alert history: ${e.message || e}`);
             }
         }
 
+        function renderAlertsTable() {
+            const filterType = document.getElementById('alert-filter-mitre').value;
+            const search = document.getElementById('alert-filter-search').value.trim().toLowerCase();
+            const tbody = document.getElementById('alerts-tbody');
+            tbody.innerHTML = '';
+
+            const filtered = cachedAlerts.filter(a => {
+                if (filterType !== 'ALL' && a.mitre_id !== filterType && a.policy !== filterType) return false;
+                if (search && !`${a.pod_name} ${a.namespace} ${a.scenario} ${a.mitre_id}`.toLowerCase().includes(search)) return false;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:18px;">No matching anomaly alerts found.</td></tr>';
+                return;
+            }
+
+            filtered.slice(0, 25).forEach(a => {
+                const tr = document.createElement('tr');
+                const cls = a.threat_classification || (a.mitigation_status === 'MITIGATED' ? 'MITIGATED' : 'ESCAPED');
+                const badgeClass = cls === 'MITIGATED' ? 'pill-purple' : 'pill-crimson';
+                const cells = [
+                    formatShortTime(a.timestamp_utc),
+                    `${a.pod_name} (${a.namespace})`,
+                    a.scenario,
+                    `${(Number(a.breakout_score ?? 0) * 100).toFixed(1)}%`,
+                    `${a.mitre_id || '--'} · ${a.mitre_name || ''}`,
+                    null,
+                    `${a.policy} (${a.execution_mode})`,
+                    `${Number(a.mitigation_latency_ms ?? 0).toFixed(2)} ms`,
+                ];
+                cells.forEach((val, idx) => {
+                    const td = document.createElement('td');
+                    if (idx === 5) {
+                        const span = document.createElement('span');
+                        span.className = `pill ${badgeClass} mono`;
+                        span.textContent = cls;
+                        td.appendChild(span);
+                    } else {
+                        td.textContent = val;
+                    }
+                    tr.appendChild(td);
+                });
+                tbody.appendChild(tr);
+            });
+        }
+
+        function applyThreatStyle(classification, podName) {
+            const card = document.getElementById('card-status');
+            const text = document.getElementById('text-status');
+            const desc = document.getElementById('text-status-desc');
+            const tiBadge = document.getElementById('ti-class-badge');
+            const riskBar = document.getElementById('risk-bar');
+            const riskBadge = document.getElementById('risk-badge');
+
+            card.className = 'soc-card kpi-card';
+            if (classification === 'MITIGATED') {
+                card.classList.add('kpi-status-mitigated');
+                text.style.color = 'var(--purple)';
+                text.textContent = 'MITIGATED';
+                desc.textContent = `Breakout neutralized (dry-run) on ${podName}`;
+                tiBadge.className = 'pill pill-purple mono';
+                riskBar.style.background = 'linear-gradient(90deg, #f43f5e, #a855f7)';
+                riskBadge.className = 'pill pill-purple mono';
+            } else if (classification === 'ESCAPED') {
+                card.classList.add('kpi-status-escaped');
+                text.style.color = 'var(--crimson)';
+                text.textContent = 'ESCAPED';
+                desc.textContent = `Active breakout detected on ${podName}`;
+                tiBadge.className = 'pill pill-crimson mono';
+                riskBar.style.background = 'var(--crimson)';
+                riskBadge.className = 'pill pill-crimson mono';
+            } else if (classification === 'SUSPICIOUS') {
+                card.classList.add('kpi-status-suspicious');
+                text.style.color = 'var(--amber)';
+                text.textContent = 'SUSPICIOUS';
+                desc.textContent = `Elevated anomaly below threshold on ${podName}`;
+                tiBadge.className = 'pill pill-amber mono';
+                riskBar.style.background = 'var(--amber)';
+                riskBadge.className = 'pill pill-amber mono';
+            } else {
+                card.classList.add('kpi-status-secure');
+                text.style.color = 'var(--emerald)';
+                text.textContent = 'SECURE';
+                desc.textContent = `Pod ${podName} within normal bounds`;
+                tiBadge.className = 'pill pill-ok mono';
+                riskBar.style.background = 'var(--emerald)';
+                riskBadge.className = 'pill pill-ok mono';
+            }
+            tiBadge.textContent = classification;
+        }
+
+        function updateDashboard(data) {
+            currentTelemetrySource = data.telemetry_source || 'synthetic_simulator';
+            document.getElementById('badge-telemetry').textContent = `SOURCE: ${currentTelemetrySource}`;
+            document.getElementById('badge-updated').textContent = `UPDATED: ${formatShortTime(data.timestamp_utc)}`;
+            document.getElementById('kpi-latency').textContent = `${Number(data.latency_ms ?? 0).toFixed(2)} ms`;
+            document.getElementById('threshold-label').textContent = `Decision Threshold (${Number(data.threshold ?? 0.70).toFixed(2)})`;
+
+            const scorePct = (Number(data.breakout_score ?? 0) * 100).toFixed(1);
+            document.getElementById('risk-bar').style.width = `${scorePct}%`;
+            document.getElementById('risk-badge').textContent = `${scorePct}%`;
+
+            const classification = data.threat_classification || (data.is_anomalous ? 'ESCAPED' : 'SECURE');
+            applyThreatStyle(classification, data.pod_name);
+
+            document.getElementById('ti-pod-ns').textContent = `${data.pod_name} (${data.namespace || 'production'})`;
+            document.getElementById('ti-timestamp').textContent = formatShortTime(data.timestamp_utc);
+
+            if (data.is_anomalous) {
+                document.getElementById('mitre-id').textContent = `${data.mitre_id} (${data.mitre_name})`;
+                document.getElementById('mitre-tactic').textContent = data.mitre_tactic;
+                document.getElementById('mitre-path').textContent = (data.high_risk_entities && data.high_risk_entities.length)
+                    ? data.high_risk_entities.join(' | ')
+                    : 'Anomalous causal subgraph pattern';
+                const pol = data.mitigation ? `${data.mitigation.policy} · ${data.mitigation.execution_mode}` : 'ALERT_ONLY';
+                document.getElementById('ti-policy').textContent = pol;
+
+                if (data.mitigation) {
+                    appendLog(`[ALERT] ${data.mitre_id} on ${data.pod_name} | score=${scorePct}% | policy=${data.mitigation.policy}`, '#fda4af');
+                    (data.mitigation.actions_taken || []).forEach(act => {
+                        appendLog(`[${data.mitigation.status}] ${act}`, '#34d399');
+                    });
+                    document.getElementById('mitigation-result-box').textContent =
+                        `${data.mitigation.status} (${data.mitigation.policy} · ${data.mitigation.execution_mode}): ${(data.mitigation.actions_taken || []).join('; ')}`;
+                }
+            } else {
+                document.getElementById('mitre-id').textContent = 'None (Benign)';
+                document.getElementById('mitre-tactic').textContent = 'Normal Operations';
+                document.getElementById('mitre-path').textContent = 'No host namespace break or privilege escalation path detected.';
+                document.getElementById('ti-policy').textContent = 'No Quarantine · Monitoring Only';
+                appendLog(`[PASS] ${data.pod_name} (${data.scenario}) score=${scorePct}% [${classification}]`, '#94a3b8');
+            }
+
+            renderDag(data.graph || { nodes: [], edges: [] });
+        }
+
         async function simulate(scenario) {
+            if (isScenarioRunning) return;
             hideError();
-            appendLog(`[CMD] Evaluating scenario '${scenario}'...`, 'text-cyan-300');
+            hideSuccess();
+            document.querySelectorAll('.btn-benign, .btn-attack').forEach(b => b.classList.remove('is-active'));
+            const activeBtn = document.getElementById(`btn-sim-${scenario}`);
+            if (activeBtn) activeBtn.classList.add('is-active');
+
+            setScenarioLoading(true, scenario);
+            appendLog(`[CMD] Triggering synthetic scenario '${scenario}'...`, '#22d3ee');
             try {
                 const res = await fetch(`/api/simulate?scenario=${encodeURIComponent(scenario)}`);
                 const data = await res.json();
                 if (!res.ok) {
-                    showError(data.error || `Simulation error (${res.status})`);
+                    document.getElementById('dag-error-msg').textContent = data.error || `HTTP ${res.status}`;
+                    document.getElementById('dag-error-state').classList.add('visible');
+                    showError(data.error || `Simulation error (HTTP ${res.status})`);
                     return;
                 }
                 updateDashboard(data);
                 await Promise.all([refreshHealthAndMetrics(), refreshAlerts()]);
             } catch (err) {
-                showError(`Network error during simulation: ${err}`);
-                appendLog(`[ERR] API error: ${err}`, 'text-rose-400');
+                document.getElementById('dag-error-msg').textContent = String(err.message || err);
+                document.getElementById('dag-error-state').classList.add('visible');
+                showError(`Network error running simulation '${scenario}': ${err.message || err}`);
+                appendLog(`[ERR] ${err.message || err}`, '#f43f5e');
+            } finally {
+                setScenarioLoading(false, scenario);
             }
         }
 
         async function submitCustomEvent() {
             hideError();
+            hideSuccess();
             const podName = document.getElementById('ev-pod').value.trim();
             const namespace = document.getElementById('ev-ns').value.trim();
             const eventType = parseInt(document.getElementById('ev-type').value, 10);
+            const pid = parseInt(document.getElementById('ev-pid').value, 10);
+            const ppid = parseInt(document.getElementById('ev-ppid').value, 10);
+            const uid = parseInt(document.getElementById('ev-uid').value, 10);
+            const comm = document.getElementById('ev-comm').value.trim();
             const targetPath = document.getElementById('ev-path').value.trim();
             const isHostNs = document.getElementById('ev-host-ns').checked;
+            const hasPtrace = document.getElementById('ev-cap-ptrace').checked;
+
+            if (!podName || !namespace) {
+                showError('Pod Name and Namespace are required before submitting events.');
+                return;
+            }
+            if (!Number.isInteger(pid) || pid < 1 || !Number.isInteger(ppid) || ppid < 0 || !Number.isInteger(uid) || uid < 0) {
+                showError('PID must be >= 1, and PPID / UID must be non-negative integers.');
+                return;
+            }
+
+            let capMask = 0;
+            if (isHostNs) capMask |= 0x00200000;
+            if (hasPtrace) capMask |= 0x00080000;
 
             const payload = {
                 pod_name: podName,
                 namespace: namespace,
                 events: [{
-                    pid: Math.floor(2000 + Math.random() * 6000),
-                    ppid: 1,
-                    uid: isHostNs ? 0 : 1000,
-                    gid: isHostNs ? 0 : 1000,
-                    cap_effective: isHostNs ? 0x00200000 : 0,
+                    pid: pid,
+                    ppid: ppid,
+                    uid: isHostNs ? 0 : uid,
+                    gid: isHostNs ? 0 : uid,
+                    cap_effective: capMask,
                     mnt_ns_id: isHostNs ? 4026531840 : 4026532099,
                     event_type: eventType,
-                    sub_type: eventType === 2 ? 4026531840 : 0,
-                    comm: isHostNs ? 'sh' : 'worker',
-                    target_path: targetPath
+                    sub_type: eventType === 2 ? (isHostNs ? 4026531840 : 4026532099) : (eventType === 4 ? 4 : 0),
+                    comm: comm || (isHostNs ? 'sh' : 'worker'),
+                    target_path: targetPath,
                 }]
             };
 
+            const btn = document.getElementById('btn-submit-event');
+            btn.disabled = true;
             try {
                 const res = await fetch('/api/events', {
                     method: 'POST',
@@ -465,26 +1367,38 @@
                 });
                 const data = await res.json();
                 if (!res.ok) {
-                    showError(data.error || `Event submission rejected (${res.status})`);
-                    appendLog(`[ERR] Event rejected: ${data.error}`, 'text-rose-400');
+                    showError(data.error || `Event rejected (HTTP ${res.status})`);
+                    appendLog(`[ERR] Ingest rejected: ${data.error}`, '#f43f5e');
                     return;
                 }
+                showSuccess(`Ingested ${data.events_added} event(s) for ${data.pod_name} -> ${data.threat_classification} (${(data.breakout_score * 100).toFixed(1)}%)`);
                 updateDashboard(data);
                 await Promise.all([refreshHealthAndMetrics(), refreshAlerts()]);
             } catch (err) {
-                showError(`Failed to submit event: ${err}`);
+                showError(`Failed to submit custom event: ${err.message || err}`);
+            } finally {
+                btn.disabled = false;
             }
         }
 
-        async function triggerManualMitigation(action) {
+        async function runPolicyAction(action, policyName) {
             hideError();
+            hideSuccess();
             const podName = document.getElementById('mit-pod').value.trim();
             const namespace = document.getElementById('mit-ns').value.trim();
-            const policy = document.getElementById('mit-policy').value;
+            const scoreVal = parseFloat(document.getElementById('mit-score').value);
+
+            if (!podName || !namespace) {
+                showError('Target Pod and Namespace are required for mitigation actions.');
+                return;
+            }
+            if (policyName) {
+                document.getElementById('mit-policy').value = policyName;
+            }
 
             const body = action === 'rollback'
                 ? { action: 'rollback', pod_name: podName, namespace: namespace }
-                : { action: 'mitigate', pod_name: podName, namespace: namespace, policy: policy, breakout_score: 0.92 };
+                : { action: 'mitigate', pod_name: podName, namespace: namespace, policy: policyName, breakout_score: Number.isFinite(scoreVal) ? scoreVal : 0.92 };
 
             try {
                 const res = await fetch('/api/mitigate', {
@@ -494,108 +1408,24 @@
                 });
                 const data = await res.json();
                 if (!res.ok) {
-                    showError(data.error || `Mitigation failed (${res.status})`);
-                    appendLog(`[ERR] Mitigation error: ${data.error}`, 'text-rose-400');
+                    showError(data.error || `Mitigation failed (HTTP ${res.status})`);
+                    appendLog(`[ERR] Mitigation rejected: ${data.error}`, '#f43f5e');
                     return;
                 }
-                appendLog(`[${data.status}] ${action.toUpperCase()} on ${data.pod_name} (${data.namespace}) -> ${(data.actions_taken || []).join('; ')}`,
-                    data.status === 'BLOCKED_PROTECTED_NAMESPACE' ? 'text-amber-300' : 'text-emerald-400');
+                const summary = `${data.status} · ${action.toUpperCase()} on ${data.pod_name} (${data.namespace}) [${data.execution_mode}] -> ${(data.actions_taken || []).join('; ')}`;
+                document.getElementById('mitigation-result-box').textContent = summary;
+                showSuccess(summary);
+                appendLog(`[${data.status}] ${summary}`, data.status === 'BLOCKED_PROTECTED_NAMESPACE' ? '#fcd34d' : '#34d399');
                 await Promise.all([refreshHealthAndMetrics(), refreshAlerts()]);
             } catch (err) {
-                showError(`Failed to call mitigation API: ${err}`);
+                showError(`Failed to call mitigation API: ${err.message || err}`);
             }
-        }
-
-        function updateDashboard(data) {
-            document.getElementById('badge-telemetry').textContent = `SOURCE: ${data.telemetry_source}`;
-            document.getElementById('kpi-latency').textContent = `${data.latency_ms.toFixed(2)} ms`;
-            document.getElementById('threshold-label').textContent = `Threshold (${data.threshold.toFixed(2)})`;
-
-            const scorePercent = (data.breakout_score * 100).toFixed(1);
-            const riskBar = document.getElementById('risk-bar');
-            const riskBadge = document.getElementById('risk-badge');
-            riskBar.style.width = `${scorePercent}%`;
-            riskBadge.textContent = `${scorePercent}%`;
-
-            const cardStatus = document.getElementById('card-status');
-            const textStatus = document.getElementById('text-status');
-            const descStatus = document.getElementById('text-status-desc');
-            const iconStatus = document.getElementById('icon-status');
-
-            if (data.is_anomalous) {
-                riskBar.className = "bg-rose-600 h-4 rounded-full transition-all duration-500";
-                riskBadge.className = "px-2.5 py-0.5 rounded text-xs mono font-bold bg-rose-100 text-rose-700 border border-rose-300";
-
-                cardStatus.className = "light-card p-5 rounded-2xl alert-escaped transition-all duration-300";
-                textStatus.className = "text-2xl font-extrabold text-rose-700 mono";
-                textStatus.textContent = "ESCAPED!";
-                descStatus.textContent = `Breakout detected on pod: ${data.pod_name}`;
-                iconStatus.className = "w-4 h-4 text-rose-600";
-
-                document.getElementById('mitre-id').textContent = `${data.mitre_id} (${data.mitre_name})`;
-                document.getElementById('mitre-tactic').textContent = data.mitre_tactic;
-                document.getElementById('mitre-path').textContent =
-                    (data.high_risk_entities && data.high_risk_entities.length > 0)
-                        ? data.high_risk_entities.join(' | ')
-                        : "Anomalous causal subgraph structure";
-
-                if (data.mitigation) {
-                    appendLog(
-                        `[ALERT] ${data.mitre_id} on ${data.pod_name} | Score: ${scorePercent}% | Policy: ${data.mitigation.policy}`,
-                        'text-rose-400 font-bold'
-                    );
-                    data.mitigation.actions_taken.forEach(act => {
-                        appendLog(`[${data.mitigation.status}] ${act}`, 'text-emerald-400');
-                    });
-                }
-            } else {
-                riskBar.className = "bg-emerald-500 h-4 rounded-full transition-all duration-500";
-                riskBadge.className = "px-2.5 py-0.5 rounded text-xs mono font-bold bg-slate-100 text-slate-700 border border-slate-200";
-
-                cardStatus.className = "light-card p-5 rounded-2xl alert-secure transition-all duration-300";
-                textStatus.className = "text-2xl font-extrabold text-emerald-700 mono";
-                textStatus.textContent = "SECURE";
-                descStatus.textContent = `Pod ${data.pod_name} within normal bounds`;
-                iconStatus.className = "w-4 h-4 text-emerald-600";
-
-                document.getElementById('mitre-id').textContent = "None (Benign)";
-                document.getElementById('mitre-tactic').textContent = "Normal Operations";
-                document.getElementById('mitre-path').textContent = "Legitimate container syscall lineage.";
-                appendLog(`[PASS] ${data.pod_name} (${data.scenario}) score=${scorePercent}%`, 'text-slate-400');
-            }
-
-            nodesDataset.clear();
-            edgesDataset.clear();
-
-            data.graph.nodes.forEach(n => {
-                let bg = "#0284C7";
-                let border = "#0369A1";
-                if (n.type === "FILE") { bg = "#D97706"; border = "#B45309"; }
-                if (n.type === "NAMESPACE") { bg = "#7C3AED"; border = "#6D28D9"; }
-                if (n.is_host_ns) { bg = "#DC2626"; border = "#B91C1C"; }
-
-                nodesDataset.add({
-                    id: n.id,
-                    label: n.label,
-                    color: { background: bg, border: border, highlight: { background: bg, border: '#0F172A' } },
-                    font: { color: '#0F172A', strokeWidth: 3, strokeColor: '#FFFFFF' }
-                });
-            });
-
-            data.graph.edges.forEach(e => {
-                edgesDataset.add({
-                    from: e.from,
-                    to: e.to,
-                    label: e.label,
-                });
-            });
         }
 
         window.onload = async () => {
             initGraph();
-            appendLog('[INIT] eBPF-GNN SOC Dashboard initialized.', 'text-emerald-400 font-semibold');
-            await refreshHealthAndMetrics();
-            await refreshAlerts();
+            appendLog('[INIT] eBPF-GNN Dark SOC Dashboard initialized.', '#34d399');
+            await Promise.all([refreshHealthAndMetrics(), refreshAlerts()]);
             await simulate('nginx');
         };
     </script>
