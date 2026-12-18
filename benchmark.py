@@ -22,12 +22,12 @@ from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_
 from daemon.k8s_mitigation import K8sMitigationController
 from daemon.provenance_dag import ProvenanceDAG
 from daemon.telemetry_generator import TelemetryGenerator
-from gnn_engine.inference import BreakoutInferenceEngine
+from gnn_engine.inference import BreakoutInferenceEngine, DEFAULT_CHECKPOINT_PATH
 from gnn_engine.train import evaluate_leave_one_attack_out
 
 
 def run_comprehensive_benchmark(
-    checkpoint_path: str = "gnn_engine/weights/ebpf_gnn_best.pt",
+    checkpoint_path: str = DEFAULT_CHECKPOINT_PATH,
     num_trials: int = 100,
     seed: int = 2026,
     run_loao: bool = True,

@@ -16,7 +16,7 @@ from daemon.ebpf_collector import EbpfRingBufferCollector, check_ebpf_environmen
 from daemon.k8s_mitigation import K8sMitigationController
 from daemon.provenance_dag import ProvenanceDAG
 from daemon.telemetry_generator import TelemetryGenerator
-from gnn_engine.inference import BreakoutInferenceEngine
+from gnn_engine.inference import BreakoutInferenceEngine, DEFAULT_CHECKPOINT_PATH
 from gnn_engine.train import train_model
 
 
@@ -37,7 +37,7 @@ def run_live_demo():
     print_banner()
     print("[DEMO] STARTING STREAMING SYNTHETIC DETECTION & MITIGATION DEMO\n")
 
-    engine = BreakoutInferenceEngine(checkpoint_path="gnn_engine/weights/ebpf_gnn_best.pt")
+    engine = BreakoutInferenceEngine(checkpoint_path=DEFAULT_CHECKPOINT_PATH)
     mitigator = K8sMitigationController(dry_run=True)
     generator = TelemetryGenerator(seed=42)
     dag = ProvenanceDAG()
@@ -93,7 +93,7 @@ def run_live_ebpf_collector():
             print(f"    - {r}")
         return
 
-    engine = BreakoutInferenceEngine(checkpoint_path="gnn_engine/weights/ebpf_gnn_best.pt")
+    engine = BreakoutInferenceEngine(checkpoint_path=DEFAULT_CHECKPOINT_PATH)
     mitigator = K8sMitigationController(dry_run=False)
     dag = ProvenanceDAG()
     collector = EbpfRingBufferCollector()

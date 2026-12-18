@@ -13,12 +13,28 @@ from gnn_engine.dataset import EDGE_FEAT_DIM, NODE_FEAT_DIM, SENSITIVE_PATHS, gr
 from gnn_engine.model import GraphSAGEAnomalyDetector
 
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_CHECKPOINT_PATH = os.path.join(REPO_ROOT, "gnn_engine", "weights", "ebpf_gnn_best.pt")
+
+
+def resolve_checkpoint_path(checkpoint_path: Optional[str]) -> str:
+    """Resolve checkpoint path inside REPO_ROOT when relative or omitted."""
+    if not checkpoint_path:
+        return DEFAULT_CHECKPOINT_PATH
+    if os.path.isabs(checkpoint_path) or os.path.exists(checkpoint_path):
+        return os.path.abspath(checkpoint_path)
+    repo_candidate = os.path.join(REPO_ROOT, checkpoint_path)
+    if os.path.exists(repo_candidate):
+        return os.path.abspath(repo_candidate)
+    return os.path.abspath(checkpoint_path)
+
+
 class BreakoutInferenceEngine:
     """Real-time scoring engine for streaming Kubernetes provenance graphs."""
 
     def __init__(
         self,
-        checkpoint_path: str = "gnn_engine/weights/ebpf_gnn_best.pt",
+        checkpoint_path: Optional[str] = None,
         threshold: Optional[float] = None,
         device: Optional[str] = None,
     ):
@@ -27,14 +43,18 @@ class BreakoutInferenceEngine:
         if self.device == "cpu":
             torch.set_num_threads(1)
 
+        resolved_ckpt = resolve_checkpoint_path(checkpoint_path)
+        self.checkpoint_path = resolved_ckpt
+        self.checkpoint_loaded = False
+
         node_dim = NODE_FEAT_DIM
         edge_dim = EDGE_FEAT_DIM
         hidden_dim = 64
         num_layers = 3
         state_dict = None
 
-        if os.path.exists(checkpoint_path):
-            checkpoint = torch.load(checkpoint_path, map_location=self.device, weights_only=True)
+        if os.path.exists(resolved_ckpt):
+            checkpoint = torch.load(resolved_ckpt, map_location=self.device, weights_only=True)
             node_dim = int(checkpoint.get("node_in_dim", NODE_FEAT_DIM))
             edge_dim = int(checkpoint.get("edge_in_dim", EDGE_FEAT_DIM))
             hidden_dim = int(checkpoint.get("hidden_dim", 64))
@@ -42,9 +62,10 @@ class BreakoutInferenceEngine:
             if threshold is None and "threshold" in checkpoint:
                 self.threshold = float(checkpoint["threshold"])
             state_dict = checkpoint["model_state_dict"]
-            print(f"[+] Loaded eBPF-GNN model weights from {checkpoint_path} (device={self.device})")
+            self.checkpoint_loaded = True
+            print(f"[+] Loaded eBPF-GNN model weights from {resolved_ckpt} (device={self.device})")
         else:
-            print(f"[!] Warning: Checkpoint '{checkpoint_path}' not found. Initialized with fresh weights.")
+            print(f"[!] Warning: Checkpoint '{resolved_ckpt}' not found. Initialized with fresh weights.")
 
         self.model = GraphSAGEAnomalyDetector(
             node_in_dim=node_dim,

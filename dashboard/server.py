@@ -327,7 +327,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "p95_latency_ms": float(np.percentile(lats, 95)) if lats else 0.0,
                     "checkpoint_metrics": STATE.checkpoint_metrics,
                     "k8s_execution_mode": STATE.mitigator.execution_mode,
-                    "ebpf_supported": check_ebpf_environment()["supported"],
+                    "ebpf_supported": check_ebpf_environment(
+                        bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
+                        shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
+                    )["supported"],
                 }
             self._send_json(200, payload)
 
@@ -446,10 +449,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if len(raw_events) > MAX_EVENTS_PER_BATCH:
                 self._send_json(400, {"error": f"Maximum {MAX_EVENTS_PER_BATCH} events per batch"})
                 return
-            pod_name = body.get("pod_name", "ingested-pod")
+            pod_name = body.get("pod_name")
             namespace = body.get("namespace", "default")
-            if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
-                self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
+            if not pod_name or not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
+                self._send_json(400, {"error": "pod_name is required and pod_name/namespace must be valid RFC 1123 Kubernetes names"})
                 return
 
             container_id = body.get("container_id")
@@ -488,7 +491,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                             target_path=str(ev.get("target_path", ""))[:128],
                             container_id=ev_cid,
                             pod_name=pod_name,
-                            telemetry_source=str(ev.get("telemetry_source", "api_ingest")),
+                            telemetry_source=(
+                                str(ev.get("telemetry_source", "api_ingest"))
+                                if str(ev.get("telemetry_source", "api_ingest")) in {"api_ingest", "synthetic_simulator"}
+                                or check_ebpf_environment(
+                                    bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
+                                    shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
+                                )["supported"]
+                                else "api_ingest"
+                            ),
                         )
                     )
             except (KeyError, ValueError, TypeError) as exc:

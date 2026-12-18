@@ -30,7 +30,12 @@ from daemon.provenance_dag import EntityType, ProvenanceDAG
 from daemon.telemetry_generator import TelemetryGenerator
 from dashboard.server import STATE, create_server
 from gnn_engine.dataset import extract_edge_features, extract_node_features, graph_to_tensors
-from gnn_engine.inference import BreakoutInferenceEngine
+from gnn_engine.inference import (
+    BreakoutInferenceEngine,
+    DEFAULT_CHECKPOINT_PATH,
+    REPO_ROOT,
+    resolve_checkpoint_path,
+)
 
 
 class TransientFailCoreV1Api:
@@ -160,9 +165,22 @@ class TestCompleteEndToEndFunctional(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertEqual(hdrs.get("X-Content-Type-Options"), "nosniff")
 
-        # Missing fields -> 400
+        # Missing pod_name -> 400; Missing events -> 400; Invalid event_type -> 400
+        code, _, _ = self._http("POST", "/api/events", payload={"namespace": "default", "events": [{"pid": 100, "event_type": 1}]})
+        self.assertEqual(code, 400)
         code, _, _ = self._http("POST", "/api/events", payload={"pod_name": "p1"})
         self.assertEqual(code, 400)
+        code, _, _ = self._http("POST", "/api/events", payload={"pod_name": "p1", "events": [{"pid": 100, "event_type": 99}]})
+        self.assertEqual(code, 400)
+
+        # Spoofed ebpf_kernel telemetry_source via HTTP must normalize to api_ingest when host lacks eBPF
+        code, _, spoof_raw = self._http("POST", "/api/events", payload={
+            "pod_name": "spoof-check-pod",
+            "namespace": "production",
+            "events": [{"pid": 105, "event_type": 1, "comm": "nginx", "target_path": "/usr/sbin/nginx", "telemetry_source": "ebpf_kernel"}],
+        })
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(spoof_raw)["telemetry_source"], "api_ingest")
 
         # Wrong data types -> 400
         code, _, _ = self._http("POST", "/api/events", payload={"pod_name": "p1", "events": [{"pid": "not-an-int", "event_type": 1}]})
@@ -387,6 +405,23 @@ class TestCompleteEndToEndFunctional(unittest.TestCase):
         with open(os.path.join(BASE_DIR, "logs", "functional_test_results.json"), "w", encoding="utf-8") as f:
             json.dump(results_summary, f, indent=2)
         print("\n[STRESS SUMMARY]", json.dumps(results_summary, indent=2))
+
+    def test_06_checkpoint_path_resolves_inside_repo_regardless_of_cwd(self):
+        """Requirement 7: Checkpoint resolution always points inside current repo without external paths."""
+        expected_dir = os.path.realpath(REPO_ROOT)
+        resolved = os.path.realpath(resolve_checkpoint_path(None))
+        self.assertTrue(resolved.startswith(expected_dir + os.sep))
+        self.assertEqual(resolved, os.path.realpath(DEFAULT_CHECKPOINT_PATH))
+
+        old_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            try:
+                os.chdir(tmp_dir)
+                engine = BreakoutInferenceEngine()
+                self.assertTrue(engine.checkpoint_loaded)
+                self.assertEqual(os.path.realpath(engine.checkpoint_path), os.path.realpath(DEFAULT_CHECKPOINT_PATH))
+            finally:
+                os.chdir(old_cwd)
 
 
 if __name__ == "__main__":
