@@ -1,17 +1,17 @@
-# System Architecture & Dataflow Diagrams — `eBPF-GNN`
+# System Architecture & Dataflow Diagrams — `eBPF-GNN` (`2d77bda`)
 
-## 1. End-to-End 5-Stage Detection & Mitigation Pipeline
+## 1. End-to-End 5-Stage Detection, Mitigation & Dark SOC Pipeline
 
 ```mermaid
 flowchart LR
-    subgraph Kernel["Linux Host Kernel >= 5.8 (Blocked on Windows Host)"]
+    subgraph Kernel["Linux Host Kernel >= 5.8 (Blocked on Windows 11 Host)"]
         K1["Syscalls: setns, execve, vfs_write, ptrace, clone, socket, mount"]
         K2["probes.bpf.c (CO-RE) -> BPF_MAP_TYPE_RINGBUF (4 MiB)"]
         K1 --> K2
     end
 
     subgraph Sim["Synthetic Workload & Exploit Generator (Active Demo Mode)"]
-        S1["TelemetryGenerator (seedable)"]
+        S1["TelemetryGenerator (seedable · synthetic_simulator)"]
     end
 
     subgraph Userspace["Userspace Telemetry & Provenance Engine"]
@@ -23,17 +23,17 @@ flowchart LR
     subgraph GNN["Edge-Conditioned GraphSAGE Engine"]
         G1["graph_to_tensors: phi_V in R^16, phi_E in R^10"]
         G2["3-Layer SAGEConvLayer + Residual Skips<br/>Mean + scatter_reduce(amax) Pooling -> 38,529 Params"]
-        G3["Sigmoid Breakout Score vs Threshold (0.70)"]
+        G3["Sigmoid Breakout Score -> SECURE / SUSPICIOUS / ESCAPED / MITIGATED"]
         G1 --> G2 --> G3
     end
 
-    subgraph Response["Mitigation & SOC Control Plane"]
+    subgraph Response["Mitigation & Dark SOC Control Plane"]
         R1["MITRE Classifier: T1068, T1611, T1610, T1055"]
         R2["K8sMitigationController<br/>(simulation_dry_run / injected K8s API)"]
-        R3["ConcurrentSocHTTPServer & Light Mode SOC UI"]
+        R3["ConcurrentSocHTTPServer & Dark SOC UI (#060a13)<br/>6 KPIs + Vis.js/SVG DAG Inspector + Policy Controls"]
         R1 --> R2
         G3 -->|"Score >= 0.70"| R1
-        G3 -->|"REST / Vis.js"| R3
+        G3 -->|"Rich Graph JSON"| R3
         R2 -->|"JSONL Audit"| R3
     end
 
@@ -81,31 +81,32 @@ flowchart TB
 
 ---
 
-## 4. Autonomous Mitigation & Protected Namespace Decision Flow
+## 4. Threat Classification & Autonomous Mitigation Decision Flow
 
 ```mermaid
 stateDiagram-v2
     [*] --> Evaluated: GNN Breakout Score Computed
-    Evaluated --> Benign: score < 0.70 (No Quarantine)
+    Evaluated --> Secure: score < 0.45 (SECURE · No Quarantine)
+    Evaluated --> Suspicious: 0.45 <= score < 0.70 (SUSPICIOUS · Monitor)
     Evaluated --> CheckNS: score >= 0.70
     CheckNS --> BlockedNS: ns in {kube-system, kube-public, kube-node-lease}
     CheckNS --> PolicySelect: Protected Check Passed
     PolicySelect --> AlertOnly: ALERT_ONLY (0.70 <= score < 0.75)
     PolicySelect --> Isolate: QUARANTINE_ISOLATE (0.75 <= score < 0.90)
     PolicySelect --> Evict: QUARANTINE_AND_EVICT (score >= 0.90 or T1611/T1068)
-    Isolate --> Audit: Apply Pod-Scoped NetworkPolicy Label + Audit JSONL
-    Evict --> Audit: Isolate + Evict (GracePeriod=0s) + Audit JSONL
-    AlertOnly --> Audit: Non-destructive Audit JSONL
-    Audit --> Rollback: Manual Rollback Removes Pod Label & NetworkPolicy
+    Isolate --> Mitigated: Apply Pod-Scoped NetworkPolicy + Audit JSONL
+    Evict --> Mitigated: Isolate + Evict (GracePeriod=0s) + Audit JSONL
+    AlertOnly --> EscapedAlert: Non-destructive Audit JSONL (ESCAPED / ALERT_LOGGED)
+    Mitigated --> Rollback: Manual ROLLBACK Removes Label & NetworkPolicy
 ```
 
 ---
 
-## 5. Runtime Security & Deployment Boundary Model
+## 5. Runtime Security & Hardened Dashboard Boundary Model
 
 ```mermaid
 flowchart LR
-    B["Browser / Client<br/>127.0.0.1 Only Default"] -->|"<= 1 MiB Body<br/>Sliding-Window Rate Limit (429)<br/>Optional Bearer Token (401)"| API["ConcurrentSocHTTPServer<br/>(backlog=128, _drain_request_body)"]
-    API -->|"Validates RFC1123 pod/ns<br/>Validates container_id hex<br/>Rejects ebpf_kernel spoof"| GNN["BreakoutInferenceEngine<br/>(weights_only=True,<br/>REPO_ROOT checkpoint)"]
-    GNN -->|"If score >= 0.70"| K8S["K8sMitigationController<br/>(Protected NS Guard,<br/>Bounded Retry, Audit JSONL)"]
+    B["Browser / Client<br/>127.0.0.1 Default<br/>Offline API: UNREACHABLE Guard"] -->|"<= 1 MiB Body (413)<br/>Sliding-Window Rate Limit (429)<br/>Optional Bearer Token (401)"| API["ConcurrentSocHTTPServer<br/>(backlog=128, _drain_request_body)"]
+    API -->|"RFC1123 pod/ns (400)<br/>container_id hex regex<br/>Rejects ebpf_kernel spoof"| GNN["BreakoutInferenceEngine<br/>(weights_only=True,<br/>REPO_ROOT checkpoint)"]
+    GNN -->|"Rich Node/Edge JSON +<br/>Runtime vs Static Metrics"| UI["Dark SOC Console<br/>(Vis.js + SVG Fallback)"]
 ```

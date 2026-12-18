@@ -1,79 +1,73 @@
-# 8–12 Minute Live Defense & Demonstration Script — `eBPF-GNN`
+# Complete 10-Minute Project Demonstration Script — `eBPF-GNN`
 
-**Target Audience:** M.Tech Project Evaluation Panel / External Examiner  
-**Total Duration:** 10 Minutes (fits comfortably within 8–12 min window)  
-**Pre-Demo Launch Command:**  
+**Verified Baseline:** Commit `2d77bdace65a593015d150ac8c1257e7c24d0c0a`  
+**Live URL:** `http://127.0.0.1:8080/`  
+**Pre-Demo Terminal Launch:**  
 ```bash
 python -u main.py dashboard --host 127.0.0.1 --port 8080
 ```
-Open **`http://127.0.0.1:8080/`** in Chromium/Chrome before starting.
 
 ---
 
-## Minute-by-Minute Demonstration Script
-
-### `[00:00 – 01:30]` Part 1 — Honest System Overview & Badge Disclosure
-- **Point to top header badges:**
-  - `HEALTH: OK (GNN)` — confirms the trained GraphSAGE checkpoint (`ebpf_gnn_best.pt`, `38,529` parameters) is loaded cleanly on CPU via `weights_only=True`.
-  - `SOURCE: synthetic_simulator` and `COLLECTOR MODE: SIMULATOR (Windows)` — explain upfront to examiners:
-    > *"On this Windows evaluation machine, we do not fake live Linux kernel instrumentation. The C CO-RE eBPF probes (`ebpf/probes.bpf.c`) and `ctypes` 224-byte ABI decoder are implemented and ABI-tested, while live kernel capture requires Linux `>= 5.8` with BTF. Here on Windows, `TelemetryGenerator` injects ABI-compatible syscall events marked `synthetic_simulator`, while the Provenance DAG, GraphSAGE PyTorch neural network, MITRE mapper, REST API, and audit pipeline run for real."*
-  - `K8s: simulation_dry_run` — explain that Kubernetes mitigation runs real policy selection and JSONL audit logging in dry-run mode (unit-tested with mock `CoreV1Api`/`NetworkingV1Api` clients because no live `kind`/Minikube cluster is attached on Windows).
+## `[00:00 – 01:30]` Part 1: Honest Environment, Header Badges & 6 KPI Cards
+1. **Point to the Top Header Badges:**
+   - `HEALTH: OK (GNN)` (pulsing green dot) — confirms backend REST server and trained PyTorch GraphSAGE checkpoint (`ebpf_gnn_best.pt`, `38,529` parameters) are loaded on CPU via `weights_only=True`.
+   - `COLLECTOR: SIMULATOR (Windows)` and `SOURCE: synthetic_simulator` — state transparently to examiners:
+     > *"On Windows 11, live Linux kernel eBPF capture is blocked (`KernelTelemetryUnavailableError`). All C probes (`ebpf/probes.bpf.c`) and the 224-byte `ctypes` ABI are compiled-ready and unit-tested, while live events here are generated deterministically by `TelemetryGenerator` (`synthetic_simulator`) or live HTTP ingestion (`api_ingest`) and processed through the actual Provenance DAG and PyTorch GraphSAGE model."*
+   - `K8s: simulation_dry_run` and `UPDATED: ...Z` — state clearly that Kubernetes containment policies execute in `simulation_dry_run` mode (verified separately with mock `CoreV1Api`/`NetworkingV1Api` tests) rather than mutating a live cluster.
+2. **Walk across the 6 Runtime KPI Cards:**
+   - Point out **Collector Status**, **GNN Inference Latency** (`~2–4 ms`), **Threat Status** (`SECURE` / `SUSPICIOUS` / `ESCAPED` / `MITIGATED`), **Active Alerts**, **Detected Attack Events**, and **Mitigation Status** (`DRY-RUN`).
+   - Scroll briefly to **System Health & Telemetry Diagnostics** at the bottom to show how static **Offline Validation F1 (`100.0% · Offline Static`)** is intentionally separated from live runtime statistics, alongside the live **Recent Inference Latency Trace** bar chart.
 
 ---
 
-### `[01:30 – 03:30]` Part 2 — Benign Workloads (Proving Zero False Positives)
-Walk through the three gray/neutral preset buttons and explain why legitimate workloads stay `SECURE`:
+## `[01:30 – 03:30]` Part 2: Benign Workloads & Provenance DAG Features
+Click each benign button under **Benign Kubernetes Workloads**:
 1. **Click `Nginx`** (`web-frontend-pod`):
-   - **What runs:** `CLONE` worker, `SOCK_CREATE` (`0.0.0.0:80`), static asset `EXECVE`, and log `VFS_WRITE` (`/var/log/nginx/access.log`) with `CAP_NET_BIND_SERVICE` inside an isolated namespace.
-   - **Expected Output:** Threat status `SECURE`, breakout score `0.0%`, green risk bar, `MITRE: None (Benign)`, latency `~2–4 ms`, **0 alert rows added**, no quarantine triggered.
+   - **Observe:** Status `SECURE` (emerald), breakout confidence `0.0%`, `MITRE: None (Benign)`, `0` alerts added.
+   - **Inspect Provenance DAG (`7 nodes · 6 edges`):** Note the centered Cyan (`Process`), Blue (`Socket`), and Amber (`File`) nodes — zero broken LaTeX in the heading (`System Provenance DAG`). Click **`+`**, **`-`**, **`Fit`**, and click any node to populate the **Selected Node Inspector** (`PID`, `UID`, `Capabilities`, `Namespace Inode`) and **Causal Edge & Event Relationships** UTC timestamps.
 2. **Click `Redis`** (`redis-cache-pod`):
-   - **What runs:** Socket cache traffic (`127.0.0.1:6379`) + `redis-rdb-bgsave` writes to `/data/dump.rdb` / `/data/appendonly.aof`.
-   - **Expected Output:** `SECURE`, `0.0%`, Vis.js DAG shows `PROCESS -> SOCKET` and `PROCESS -> FILE` edges, **0 alerts added**.
+   - **Observe:** `SECURE`, `0.0%`, Vis.js DAG transitions cleanly without stale Nginx nodes (`4 nodes · 3 edges`: `redis-server`, sockets, `/data/dump.rdb` or `appendonly.aof`), `0` alerts created.
 3. **Click `CI/CD Build`** (`ci-runner-pod`):
-   - **What runs (Hard Negative):** `/bin/sh` invoking compilers/utilities (`gcc`/`make`/`python3`/`curl`) with `uid=0` inside container and writing temporary artifacts (`/tmp/build.log`).
-   - **Talking Point:** *"Examiners often ask if running `/bin/sh` as `uid=0` inside a container causes false positives. `CI/CD Build` verifies that our GraphSAGE detector distinguishes legitimate root container tooling from host-namespace breakouts: score remains `0.0%`, `SECURE`."*
+   - **Observe:** Hard-negative workload running `/bin/sh` -> `gcc`/`make`/`python3`/`curl` even as container `uid=0` stays `SECURE` (`0.0%`), proving GraphSAGE does not naively flag shells or container `uid=0` as breakouts.
+4. *(Quick empty-state check)* Click **`Clear`** on the DAG toolbar -> show the clean `No Provenance Graph Loaded` empty state (`0 nodes · 0 edges`).
 
 ---
 
-### `[03:30 – 06:30]` Part 3 — Five Zero-Day & Escape Attack Scenarios + GraphSAGE + MITRE Walkthrough
-Click each red/amber/purple/orange exploit preset sequentially and highlight how the Provenance DAG, GraphSAGE confidence, MITRE ATT&CK taxonomy, and mitigation policies respond:
-
+## `[03:30 – 06:15]` Part 3: Five Attack Vectors, MITRE Mapping & Dry-Run Mitigation
+Click each attack vector under **Container Escape & Privilege Escalation Vectors**:
 1. **Click `Dirty Pipe`** (`vulnerable-web-pod`, `CVE-2022-0847`):
-   - **Graph & Telemetry:** Unprivileged container binary overwrites `/etc/passwd`, `/etc/shadow`, or `/etc/sudoers` and escalates to a root host shell.
-   - **Expected Output:** Threat status flips to **`ESCAPED!`**, score jumps to **`100.0%`**, latency `~2.5–4 ms`, MITRE maps to **`T1068` (Exploitation for Privilege Escalation)**, Policy **`QUARANTINE_AND_EVICT`** (`CRITICAL`), new row appears in `Real-Time Alert & Containment Audit History`.
+   - **Observe:** Status flips to **`MITIGATED`** (purple/crimson breakout neutralized), breakout confidence **`100.0%`**, latency `~2.5–4 ms`, MITRE **`T1068 (Exploitation for Privilege Escalation)`**, Crimson **Host Root** node (`/etc/passwd` / `/etc/shadow` / `/etc/sudoers`), policy **`QUARANTINE_AND_EVICT · simulation_dry_run`**, new alert row added.
 2. **Click `runc Leak`** (`attacker-job-pod`, `CVE-2024-21626`):
-   - **Graph & Telemetry:** Process opens leaked `/proc/self/fd/<fd>`, invokes `SETNS` onto host mount namespace (`/proc/1/ns/mnt`), spawns host `/bin/sh`. Notice the **red `Host Root` node** in the Vis.js Provenance DAG!
-   - **Expected Output:** **`ESCAPED!`**, **`100.0%`**, MITRE **`T1611` (Escape to Host)**, `QUARANTINE_AND_EVICT` logged.
+   - **Observe:** **`MITIGATED` (`100.0%`)**, MITRE **`T1611 (Escape to Host)`**, Purple Namespace + Crimson Host Root chain (`/proc/self/fd/*` -> `SETNS` -> `/proc/1/ns/mnt` -> `/bin/sh`).
 3. **Click `CAP_SYS_ADMIN`** (`privileged-agent-pod`):
-   - **Graph & Telemetry:** Process with capability `CAP_SYS_ADMIN` executes `MOUNT`, writes `/tmp/cmd` -> `/sys/fs/cgroup/release_agent` -> `cgroup.procs`, triggering host root execution.
-   - **Expected Output:** **`ESCAPED!`**, **`100.0%`**, MITRE **`T1068` (Privilege Escalation)**.
+   - **Observe:** **`MITIGATED` (`100.0%`)**, `6 nodes · 6 edges`, MITRE **`T1068`**, causal sequence `MOUNT` -> `/tmp/cmd` -> `/sys/fs/cgroup/release_agent` -> host shell execution.
 4. **Click `Docker Sock`** (`monitoring-pod`):
-   - **Graph & Telemetry:** Container writes directly to mounted `/var/run/docker.sock` or `/run/containerd/containerd.sock` to spawn a host-privileged container/shell.
-   - **Expected Output:** **`ESCAPED!`**, **`100.0%`**, MITRE **`T1610` (Deploy Container)**.
+   - **Observe:** **`MITIGATED` (`100.0%`)**, `4 nodes · 3 edges`, MITRE **`T1610 (Deploy Container)`** via `/var/run/docker.sock` or `/run/containerd/containerd.sock`.
 5. **Click `ptrace T1055`** (`debug-pod`):
-   - **Graph & Telemetry:** Process holding `CAP_SYS_PTRACE` executes `PTRACE_POKETEXT` against a host target PID (`proc_XXX`). Minimal 2-node, 1-edge graph.
-   - **Expected Output:** **`ESCAPED!`**, **`100.0%`**, MITRE **`T1055` (Process Injection)**.
+   - **Observe:** **`MITIGATED` (`100.0%`)**, `2 nodes · 1 edge`, MITRE **`T1055 (Process Injection)`** via `PTRACE_POKETEXT` + `CAP_SYS_PTRACE`.
+6. **Demonstrate Attack -> Benign Recovery:** Click **`Nginx`** again -> status flips cleanly back to **`SECURE` (`0.0%`)** and stale attack nodes disappear.
 
 ---
 
-### `[06:30 – 08:30]` Part 4 — Live Custom Event Ingestion (`POST /api/events`) & Error Handling
-Prove that detection is computed dynamically by the model—not hardcoded to those 8 buttons:
-1. Scroll to **Live Telemetry Event Ingestion (`POST /api/events`)**. Badge at top switches to **`SOURCE: api_ingest`** when submitted.
-2. **Test 1 (Custom Escape):**
-   - Pod Name: `demo-escape-pod`, Namespace: `production`, Syscall: `2 - SETNS (Namespace Hop)`, Path: `/proc/1/ns/mnt`, **Check** `Host Namespace (UID 0 + CAP_SYS_ADMIN)`.
-   - Click **Submit Telemetry Event**.
-   - **Expected Output:** Live inference yields **`ESCAPED!`** (`100.0%`), **`T1611`**, new audit table row `api_ingest | MITIGATED`.
-3. **Test 2 (Custom Input Validation):**
-   - Change Pod Name to `INVALID_POD!`, click **Submit Telemetry Event**.
-   - **Expected Output:** Top red `#error-banner` renders `"pod_name is required and pod_name/namespace must be valid RFC 1123 Kubernetes names"`. Click **Dismiss**.
+## `[06:15 – 08:15]` Part 4: Live Custom Telemetry Ingestion (`POST /api/events`) & Filtering
+1. **Alert History Filter Test:** Scroll to **Alert & Containment Audit History**, select **`T1611`** in `#alert-filter-mitre` (filters to `attacker-job-pod`), type `vulnerable` in search box after resetting to `ALL` (filters to `vulnerable-web-pod`), then clear filter.
+2. **Submit Live Benign Event (`POST /api/events`):**
+   - Set Pod=`demo-web-pod`, Namespace=`production`, Type=`1 - EXECVE`, PID=`5100`, PPID=`1`, UID=`1000`, Command=`nginx`, Target Path=`/usr/sbin/nginx`, leave checkboxes unchecked.
+   - Click **`Submit Telemetry Event`** -> Badge updates to **`SOURCE: api_ingest`**, green banner confirms `SECURE` (~`2.6%`), zero alerts added.
+3. **Submit Live Escape Event (`POST /api/events`):**
+   - Set Pod=`demo-escape-pod`, Type=`2 - SETNS`, Path=`/proc/1/ns/mnt`, check **`Host Namespace (UID 0 + CAP_SYS_ADMIN)`**.
+   - Click **`Submit Telemetry Event`** -> Score hits `100.0%`, **`MITIGATED`**, **`T1611`**, new `api_ingest` alert row appears.
+4. **Submit Invalid Payload (`400` Validation):**
+   - Set Pod=`BAD_POD!`, click **`Submit Telemetry Event`** -> red `#error-banner` renders strict RFC 1123 error (`HTTP 400`). Click **`Dismiss`**.
 
 ---
 
-### `[08:30 – 10:00]` Part 5 — Simulated Mitigation Policies, Rollback & CLI Benchmark Evidence
-1. Scroll to **Kubernetes Mitigation Controls (`POST /api/mitigate`)**:
-   - Target Pod: `demo-target-pod`, Namespace: `production`.
-   - Select **`QUARANTINE_ISOLATE`** -> Click **Execute Mitigation** -> Observe pod-scoped `NetworkPolicy` isolation logged in the dark terminal `#mitigation-log`.
-   - Select **`ALERT_ONLY`** -> Click **Execute Mitigation** -> Observe non-destructive `[ALERT_LOGGED]` entry.
-   - Click **`Rollback Quarantine`** -> Observe `[ROLLED_BACK]` label removal & `NetworkPolicy` deletion simulation.
-2. **Reload Page (`F5`):** Confirm alerts persist from server memory/logs.
-3. *(Optional if terminal is open)* Run `python -m pytest -v` (`41 passed`) or show [benchmark_report.json](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/logs/benchmark_report.json) (`800` trials, `P95 = 2.683 ms`, 5-fold LOAO `1.0000` F1).
+## `[08:15 – 10:00]` Part 5: Containment Policies, Reload & Automated Tests
+1. **Manual Policy Walkthrough (`Kubernetes Mitigation Controls · SIMULATED DRY-RUN`):**
+   - Target Pod=`suspect-pod-01`, Namespace=`production`:
+     - Click **`QUARANTINE_ISOLATE`** -> shows pod-scoped `NetworkPolicy` isolation (dry-run).
+     - Click **`ALERT_ONLY`** -> shows non-destructive audit log entry (`ALERT_LOGGED`).
+     - Click **`ROLLBACK`** -> shows label & `NetworkPolicy` cleanup (`ROLLED_BACK`).
+2. **Reload Persistence:** Press `F5` (Reload) -> confirm `ONLINE (HTTP 200)` and persisted alert rows remain visible.
+3. **CLI Test Proof (in terminal):** Run `python -m pytest -v` to show **`41 passed`**, and point panel to [benchmark_report.json](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/logs/benchmark_report.json) (`800` trials, `P95 = 2.683 ms`, 5-fold LOAO `1.0000` F1).
