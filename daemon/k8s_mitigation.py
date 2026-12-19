@@ -215,6 +215,8 @@ class K8sMitigationController:
                 if self.retry_backoff_seconds > 0:
                     time.sleep(self.retry_backoff_seconds * attempts)
 
+    AUTHORIZED_MITIGATION_ROLES = {"super_admin", "security_admin", "autonomous_policy_daemon"}
+
     def _write_audit_record(self, record: Dict[str, Any]):
         self.audit_history.append(record)
         if len(self.audit_history) > 1000:
@@ -223,6 +225,18 @@ class K8sMitigationController:
             os.makedirs(os.path.dirname(self.audit_log_path) or ".", exist_ok=True)
             with open(self.audit_log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record) + "\n")
+
+    @classmethod
+    def _is_actor_authorized(
+        cls,
+        actor_role: Optional[str],
+        actor_permissions: Optional[List[str]],
+    ) -> bool:
+        if actor_permissions is not None:
+            return "soc:mitigate" in actor_permissions
+        if actor_role is not None:
+            return actor_role in cls.AUTHORIZED_MITIGATION_ROLES
+        return True
 
     def execute_mitigation(
         self,
@@ -233,10 +247,13 @@ class K8sMitigationController:
         policy_override: Optional[MitigationPolicy] = None,
         allow_protected_namespace: bool = False,
         container_id: Optional[str] = None,
+        actor_role: Optional[str] = None,
+        actor_permissions: Optional[List[str]] = None,
+        require_authorization: bool = False,
     ) -> Dict[str, Any]:
         """
         Executes end-to-end containment and times the FULL pipeline:
-        classification -> policy selection -> K8s API operations -> audit log write.
+        authorization -> classification -> policy selection -> K8s API operations -> audit log write.
         """
         start_ts = time.perf_counter()
         mitre_info = self.classify_mitre_threat(subgraph)
@@ -248,6 +265,40 @@ class K8sMitigationController:
         error_msg: Optional[str] = None
         rollback_supported = policy == MitigationPolicy.QUARANTINE_ISOLATE
         retry_attempts = 0
+
+        if require_authorization and not self._is_actor_authorized(actor_role, actor_permissions):
+            status = "PENDING_ADMIN_APPROVAL"
+            error_msg = (
+                f"Containment blocked at execution boundary: role '{actor_role or 'unknown'}' "
+                "lacks 'soc:mitigate' permission"
+            )
+            actions_taken.append(error_msg)
+            rollback_supported = False
+            latency_ms = round((time.perf_counter() - start_ts) * 1000.0, 3)
+            record = {
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "action": "MITIGATION_DENIED_RBAC",
+                "pod_name": pod_name,
+                "namespace": namespace,
+                "container_id": container_id,
+                "mitre_id": mitre_info.technique_id,
+                "mitre_name": mitre_info.technique_name,
+                "policy": policy.value,
+                "severity": severity,
+                "breakout_score": round(float(breakout_score), 4),
+                "status": status,
+                "dry_run": self.dry_run,
+                "execution_mode": self.execution_mode,
+                "enforced_on_cluster": False,
+                "actor_role": actor_role,
+                "retry_attempts": 0,
+                "actions_taken": actions_taken,
+                "error": error_msg,
+                "rollback_supported": False,
+                "mitigation_latency_ms": latency_ms,
+            }
+            self._write_audit_record(record)
+            return record
 
         if namespace in self.PROTECTED_NAMESPACES and not allow_protected_namespace:
             status = "BLOCKED_PROTECTED_NAMESPACE"
@@ -315,11 +366,13 @@ class K8sMitigationController:
             else:
                 actions_taken.append("Pod frozen in quarantine namespace for forensic capture")
 
+        enforced_on_cluster = bool(not self.dry_run and self.k8s_client is not None and status == "MITIGATED")
         record_base = {
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "status": status,
             "severity": severity,
             "execution_mode": self.execution_mode,
+            "enforced_on_cluster": enforced_on_cluster,
             "policy": policy.value,
             "pod_name": pod_name,
             "namespace": namespace,
@@ -352,7 +405,14 @@ class K8sMitigationController:
 
         return record_base
 
-    def rollback_mitigation(self, pod_name: str, namespace: str = "default") -> Dict[str, Any]:
+    def rollback_mitigation(
+        self,
+        pod_name: str,
+        namespace: str = "default",
+        actor_role: Optional[str] = None,
+        actor_permissions: Optional[List[str]] = None,
+        require_authorization: bool = False,
+    ) -> Dict[str, Any]:
         """
         Removes quarantine labels and deny-all NetworkPolicy for an isolated (non-evicted) pod.
         """
@@ -361,6 +421,27 @@ class K8sMitigationController:
         status = "ROLLED_BACK"
         error_msg: Optional[str] = None
         retry_attempts = 0
+
+        if require_authorization and not self._is_actor_authorized(actor_role, actor_permissions):
+            err = (
+                f"Rollback blocked at execution boundary: role '{actor_role or 'unknown'}' "
+                "lacks 'soc:mitigate' permission"
+            )
+            record = {
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "status": "DENIED_RBAC",
+                "execution_mode": self.execution_mode,
+                "enforced_on_cluster": False,
+                "pod_name": pod_name,
+                "namespace": namespace,
+                "actor_role": actor_role,
+                "retry_attempts": 0,
+                "actions_taken": [err],
+                "error": err,
+                "mitigation_latency_ms": (time.perf_counter() - start_ts) * 1000.0,
+            }
+            self._write_audit_record(record)
+            return record
 
         if not self.dry_run and self.k8s_client is not None:
             try:

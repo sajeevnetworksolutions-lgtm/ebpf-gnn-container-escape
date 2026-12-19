@@ -194,15 +194,16 @@ class TestEnterpriseAuthAndRBAC(unittest.TestCase):
             clients[role] = cl
 
         # Trigger one alert as security_analyst so incidents exist for triage test
-        c_sim_a, _, _ = clients["security_analyst"].request("GET", "/api/simulate?scenario=dirty_pipe")
+        c_sim_a, _, sim_body = clients["security_analyst"].request("POST", "/api/simulate", {"scenario": "dirty_pipe"})
         self.assertEqual(c_sim_a, 200)
+        self.assertEqual(sim_body["mitigation"]["status"], "PENDING_ADMIN_APPROVAL")
         c_alerts, _, alerts_body = clients["viewer"].request("GET", "/api/alerts")
         self.assertEqual(c_alerts, 200)
         alert_id = alerts_body["alerts"][0]["id"]
 
         # 1) Viewer: read allowed, simulate/ingest/triage/mitigate/audit/users FORBIDDEN (403)
         self.assertEqual(clients["viewer"].request("GET", "/api/metrics")[0], 200)
-        self.assertEqual(clients["viewer"].request("GET", "/api/simulate?scenario=nginx")[0], 403)
+        self.assertEqual(clients["viewer"].request("POST", "/api/simulate", {"scenario": "nginx"})[0], 403)
         self.assertEqual(clients["viewer"].request("POST", "/api/events", {"pod_name": "p1", "events": [{"pid": 2, "event_type": 1}]})[0], 403)
         self.assertEqual(clients["viewer"].request("POST", "/api/incidents/update", {"alert_id": alert_id, "investigation_status": "RESOLVED"})[0], 403)
         self.assertEqual(clients["viewer"].request("POST", "/api/mitigate", {"pod_name": "p1", "namespace": "default"})[0], 403)
@@ -230,9 +231,9 @@ class TestEnterpriseAuthAndRBAC(unittest.TestCase):
         })
         self.assertEqual(c_deact, 200)
         self.assertEqual(clients["viewer"].request("GET", "/api/metrics")[0], 401)
-        # Deactivated user cannot log back in
+        # Deactivated user cannot log back in (uniform 401 prevents account enumeration)
         c_rel, _, _ = HttpSessionClient(self.base).request("POST", "/api/auth/login", {"identifier": "user_viewer", "password": pws["viewer"]})
-        self.assertEqual(c_rel, 403)
+        self.assertEqual(c_rel, 401)
 
     def test_05_password_change_and_one_time_reset_workflow(self):
         pw1 = _gen_pw()
@@ -297,14 +298,21 @@ class TestEnterpriseAuthAndRBAC(unittest.TestCase):
                 time.sleep(1.25)
                 self.assertEqual(adm.request("GET", "/api/auth/me")[0], 401)
 
-                # Brute-force 5 failures -> 423 lockout
+                # Brute-force 5 failures -> uniform 401 externally (no 423 enumeration) + per-(IP, account) throttle
                 os.environ["EBPF_GNN_LOGIN_RATE_LIMIT"] = "50"
                 try:
                     for i in range(4):
                         c, _, _ = HttpSessionClient(base2).request("POST", "/api/auth/login", {"identifier": "ttl_admin", "password": "WrongPassword123!"})
                         self.assertEqual(c, 401)
                     c_lock, _, _ = HttpSessionClient(base2).request("POST", "/api/auth/login", {"identifier": "ttl_admin", "password": "WrongPassword123!"})
-                    self.assertEqual(c_lock, 423)
+                    self.assertEqual(c_lock, 401)
+                    # Even after 5 failures from 127.0.0.1, valid login from 127.0.0.1 is throttled (401),
+                    # while a legitimate admin from a distinct IP is NOT locked out (VULN-04 DoS prevention)
+                    c_blocked_same_ip, _, _ = HttpSessionClient(base2).request("POST", "/api/auth/login", {"identifier": "ttl_admin", "password": pw})
+                    self.assertEqual(c_blocked_same_ip, 401)
+                    from dashboard.server import STATE as SRV_STATE
+                    u_diff_ip, _, _, _ = SRV_STATE.auth.authenticate("ttl_admin", pw, ip_address="10.20.30.40")
+                    self.assertEqual(u_diff_ip["username"], "ttl_admin")
 
                     # Rate limit burst -> 429
                     os.environ["EBPF_GNN_LOGIN_RATE_LIMIT"] = "2"

@@ -97,10 +97,14 @@ class TestDashboardAPI(unittest.TestCase):
         self.assertIn("recent_latencies_ms", m)
 
     def test_all_simulations_and_alerts_and_event_ingest(self):
+        # State-changing GET /api/simulate must be rejected with 405
+        with self.assertRaises(urllib.error.HTTPError) as ctx_get:
+            self._get("/api/simulate?scenario=nginx")
+        self.assertEqual(ctx_get.exception.code, 405)
+
         for sc in ["nginx", "redis", "cicd", "dirty_pipe", "runc_leak", "cgroup_esc", "docker_sock", "ptrace"]:
-            status, body = self._get(f"/api/simulate?scenario={sc}")
+            status, data = self._post("/api/simulate", {"scenario": sc})
             self.assertEqual(status, 200)
-            data = json.loads(body)
             self.assertEqual(data["scenario"], sc)
             self.assertIn("graph", data)
             self.assertIn("events_summary", data)
@@ -161,7 +165,7 @@ class TestDashboardAPI(unittest.TestCase):
 
         # Invalid scenario -> 400
         with self.assertRaises(urllib.error.HTTPError) as ctx:
-            self._get("/api/simulate?scenario=nonexistent")
+            self._post("/api/simulate", {"scenario": "nonexistent"})
         self.assertEqual(ctx.exception.code, 400)
 
         # Unknown endpoint -> 404

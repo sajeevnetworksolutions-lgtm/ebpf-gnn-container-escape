@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
 import threading
 import time
 from typing import Any, Deque, Dict, List, Optional, Tuple
@@ -108,6 +109,29 @@ def validate_password_strength(password: str) -> None:
         )
 
 
+def _restrict_file_permissions(path: str) -> None:
+    """Restricts sensitive file permissions to owner-only on POSIX and Windows NTFS."""
+    if not path or not os.path.exists(path):
+        return
+    if os.name == "nt":
+        username = os.environ.get("USERNAME", "").strip()
+        if username:
+            try:
+                subprocess.run(
+                    ["icacls", path, "/inheritance:r", "/grant:r", f"{username}:(F)"],
+                    capture_output=True,
+                    timeout=3,
+                    check=False,
+                )
+            except Exception:
+                pass
+    else:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
 def _load_or_create_secret(secret_path: str = DEFAULT_SECRET_FILE) -> bytes:
     env_secret = os.environ.get("EBPF_GNN_SECRET_KEY", "").strip()
     if env_secret:
@@ -117,14 +141,12 @@ def _load_or_create_secret(secret_path: str = DEFAULT_SECRET_FILE) -> bytes:
         with open(secret_path, "rb") as f:
             raw = f.read().strip()
             if len(raw) >= 32:
+                _restrict_file_permissions(secret_path)
                 return raw
     generated = secrets.token_hex(32).encode("utf-8")
     with open(secret_path, "wb") as f:
         f.write(generated)
-    try:
-        os.chmod(secret_path, 0o600)
-    except OSError:
-        pass
+    _restrict_file_permissions(secret_path)
     return generated
 
 
@@ -147,10 +169,12 @@ class AuthManager:
         ttl_env = os.environ.get("EBPF_GNN_SESSION_TTL_SECONDS")
         self.session_ttl_seconds = int(session_ttl_seconds or (ttl_env if ttl_env else 3600))
         self.max_failed_attempts = max_failed_attempts
-        self.lockout_seconds = lockout_seconds
+        self.lockout_seconds = min(lockout_seconds, 300)
         self.login_rate_window_s = login_rate_window_s
         self.login_rate_max = login_rate_max
         self._login_attempts: Dict[str, Deque[float]] = {}
+        self._ip_account_failures: Dict[Tuple[str, str], Tuple[int, float]] = {}
+        self._reset_requests: Dict[str, Deque[float]] = {}
         self._lock = threading.RLock()
         self._ph = PasswordHasher(
             time_cost=3,
@@ -160,7 +184,9 @@ class AuthManager:
             salt_len=16,
             type=Argon2Type.ID,
         )
+        self._dummy_hash = self._ph.hash("DummyConstantTimePlaceholder#2026!")
         self._init_schema()
+        _restrict_file_permissions(self.db_path)
         self._bootstrap_from_env_if_empty()
 
     @contextmanager
@@ -434,13 +460,24 @@ class AuthManager:
         if limit <= 0:
             return
         now = time.monotonic()
-        q = self._login_attempts.setdefault(client_ip, deque())
         cutoff = now - self.login_rate_window_s
+        if len(self._login_attempts) > 4096:
+            stale = [ip for ip, b in self._login_attempts.items() if not b or b[-1] < cutoff]
+            for ip in stale:
+                self._login_attempts.pop(ip, None)
+        q = self._login_attempts.setdefault(client_ip, deque())
         while q and q[0] < cutoff:
             q.popleft()
         if len(q) >= limit:
             raise AuthError("Too many authentication attempts. Try again later.", 429)
         q.append(now)
+
+    def _dummy_verify(self, password: str) -> None:
+        """Runs constant-cost Argon2id verification to prevent account-existence timing leaks."""
+        try:
+            self._ph.verify(self._dummy_hash, password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            pass
 
     def authenticate(
         self,
@@ -452,14 +489,24 @@ class AuthManager:
         """
         Authenticates username or email + password against Argon2id hash.
         Returns (user_dict, raw_session_token, csrf_token, ttl_seconds).
+        Uses constant-time dummy verification and uniform 401 errors externally,
+        with per-(IP, account) bounded throttling to prevent lockout DoS.
         """
         ident = str(identifier or "").strip()
         if not ident or not isinstance(password, str) or not password:
             raise AuthError("Username/email and password are required", 400)
 
+        ip_key = ip_address or "unknown"
+        pair_key = (ip_key, ident.lower())
+
         with self._lock:
-            self._check_login_rate_limit(ip_address or "unknown")
+            self._check_login_rate_limit(ip_key)
             now = _utc_now()
+            if len(self._ip_account_failures) > 4096:
+                expired_pairs = [k for k, (_, lu) in self._ip_account_failures.items() if lu and lu < now - 600]
+                for k in expired_pairs:
+                    self._ip_account_failures.pop(k, None)
+
             with self._db() as conn:
                 row = conn.execute(
                     "SELECT * FROM users WHERE username = ? OR email = ?",
@@ -467,23 +514,28 @@ class AuthManager:
                 ).fetchone()
 
                 if row is None:
+                    self._dummy_verify(password)
                     self._log_audit(conn, ident, "LOGIN_FAILED", "FAILURE", ip_address=ip_address, details="unknown_account")
                     raise AuthError("Invalid username/email or password", 401)
 
                 if not bool(row["is_active"]):
+                    self._dummy_verify(password)
                     self._log_audit(
                         conn, row["username"], "LOGIN_FAILED", "DENIED",
                         actor_user_id=row["id"], actor_role=row["role"], ip_address=ip_address, details="account_inactive",
                     )
-                    raise AuthError("Account is deactivated. Contact your Super Administrator.", 403)
+                    raise AuthError("Invalid username/email or password", 401)
 
-                if row["locked_until"] and row["locked_until"] > now:
-                    rem = int(row["locked_until"] - now)
+                pair_fails, pair_locked_until = self._ip_account_failures.get(pair_key, (0, 0.0))
+                if pair_locked_until > now:
+                    self._dummy_verify(password)
+                    rem = int(pair_locked_until - now)
                     self._log_audit(
                         conn, row["username"], "LOGIN_LOCKED", "DENIED",
-                        actor_user_id=row["id"], actor_role=row["role"], ip_address=ip_address, details=f"locked_remaining_s={rem}",
+                        actor_user_id=row["id"], actor_role=row["role"], ip_address=ip_address,
+                        details=f"ip_account_throttled_remaining_s={rem}",
                     )
-                    raise AuthError("Account temporarily locked due to repeated failed logins. Try again later.", 423)
+                    raise AuthError("Invalid username/email or password", 401)
 
                 verified = False
                 try:
@@ -492,20 +544,25 @@ class AuthManager:
                     verified = False
 
                 if not verified:
+                    new_pair_fails = pair_fails + 1
+                    locked_until = 0.0
+                    if new_pair_fails >= self.max_failed_attempts:
+                        tier = min(new_pair_fails - self.max_failed_attempts, 3)
+                        locked_until = now + min(self.lockout_seconds, 30 * (2 ** tier))
+                    self._ip_account_failures[pair_key] = (new_pair_fails, locked_until)
                     fails = int(row["failed_attempts"]) + 1
-                    locked_until = (now + self.lockout_seconds) if fails >= self.max_failed_attempts else 0.0
                     conn.execute(
-                        "UPDATE users SET failed_attempts = ?, locked_until = ?, updated_at = ? WHERE id = ?",
-                        (fails, locked_until, now, row["id"]),
+                        "UPDATE users SET failed_attempts = ?, updated_at = ? WHERE id = ?",
+                        (fails, now, row["id"]),
                     )
                     self._log_audit(
                         conn, row["username"], "LOGIN_FAILED", "FAILURE",
                         actor_user_id=row["id"], actor_role=row["role"], ip_address=ip_address,
-                        details=f"failed_attempts={fails},locked={locked_until > 0}",
+                        details=f"pair_failed_attempts={new_pair_fails},ip_locked={locked_until > 0}",
                     )
-                    if locked_until > 0:
-                        raise AuthError("Account temporarily locked due to repeated failed logins.", 423)
                     raise AuthError("Invalid username/email or password", 401)
+
+                self._ip_account_failures.pop(pair_key, None)
 
                 new_hash = row["password_hash"]
                 if self._ph.check_needs_rehash(new_hash):
@@ -640,6 +697,23 @@ class AuthManager:
                 actor_user_id=row["id"], actor_role=row["role"], ip_address=ip_address,
             )
 
+    def _check_reset_rate_limit(self, client_ip: str) -> None:
+        limit = int(os.environ.get("EBPF_GNN_RESET_RATE_LIMIT", "5"))
+        if limit <= 0:
+            return
+        now = time.monotonic()
+        cutoff = now - 300.0
+        if len(self._reset_requests) > 4096:
+            stale = [ip for ip, b in self._reset_requests.items() if not b or b[-1] < cutoff]
+            for ip in stale:
+                self._reset_requests.pop(ip, None)
+        q = self._reset_requests.setdefault(client_ip or "unknown", deque())
+        while q and q[0] < cutoff:
+            q.popleft()
+        if len(q) >= limit:
+            raise AuthError("Too many password reset requests. Try again later.", 429)
+        q.append(now)
+
     def create_password_reset_token(
         self,
         target_username_or_email: str,
@@ -650,35 +724,41 @@ class AuthManager:
         """
         Generates a 15-minute one-time password reset token stored hashed in SQLite.
         Only returns the raw token when initiated by an authorized Super Administrator.
+        Unauthenticated requests are rate-limited per IP and invalidate older unused tokens.
         """
         ident = str(target_username_or_email or "").strip()
-        if not ident:
-            return None
-        with self._lock, self._db() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE username = ? OR email = ?",
-                (ident, ident.lower()),
-            ).fetchone()
-            if row is None or not bool(row["is_active"]):
+        with self._lock:
+            if actor is None:
+                self._check_reset_rate_limit(ip_address or "unknown")
+            if not ident:
                 return None
-            raw_tok = secrets.token_urlsafe(24)
-            tok_hash = self._hash_token(raw_tok)
-            now = _utc_now()
-            conn.execute(
-                "INSERT INTO password_resets (user_id, token_hash, created_at, expires_at, used) VALUES (?, ?, ?, ?, 0)",
-                (row["id"], tok_hash, now, now + ttl_seconds),
-            )
-            self._log_audit(
-                conn,
-                actor["username"] if actor else row["username"],
-                "PASSWORD_RESET_ISSUED",
-                "SUCCESS",
-                actor_user_id=actor["id"] if actor else row["id"],
-                actor_role=actor["role"] if actor else row["role"],
-                target=f"user:{row['username']}",
-                ip_address=ip_address,
-            )
-            return raw_tok if (actor and actor.get("role") == "super_admin") else None
+            with self._db() as conn:
+                now = _utc_now()
+                conn.execute("DELETE FROM password_resets WHERE expires_at < ? OR used = 1", (now,))
+                row = conn.execute(
+                    "SELECT * FROM users WHERE username = ? OR email = ?",
+                    (ident, ident.lower()),
+                ).fetchone()
+                if row is None or not bool(row["is_active"]):
+                    return None
+                conn.execute("DELETE FROM password_resets WHERE user_id = ? AND used = 0", (row["id"],))
+                raw_tok = secrets.token_urlsafe(24)
+                tok_hash = self._hash_token(raw_tok)
+                conn.execute(
+                    "INSERT INTO password_resets (user_id, token_hash, created_at, expires_at, used) VALUES (?, ?, ?, ?, 0)",
+                    (row["id"], tok_hash, now, now + ttl_seconds),
+                )
+                self._log_audit(
+                    conn,
+                    actor["username"] if actor else row["username"],
+                    "PASSWORD_RESET_ISSUED",
+                    "SUCCESS",
+                    actor_user_id=actor["id"] if actor else row["id"],
+                    actor_role=actor["role"] if actor else row["role"],
+                    target=f"user:{row['username']}",
+                    ip_address=ip_address,
+                )
+                return raw_tok if (actor and actor.get("role") == "super_admin") else None
 
     def confirm_password_reset(self, raw_token: str, new_password: str, ip_address: str = "") -> str:
         if not raw_token:

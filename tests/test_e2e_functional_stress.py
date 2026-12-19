@@ -373,14 +373,14 @@ class TestCompleteEndToEndFunctional(unittest.TestCase):
         batch_ms = (time.perf_counter() - t_batch) * 1000.0
         self.assertEqual(c_batch, 200)
 
-        # C. 16-thread concurrent REST API load (160 requests: GET /api/simulate, /api/metrics, POST /api/events, invalid floods)
+        # C. 16-thread concurrent REST API load (160 requests: POST /api/simulate, /api/metrics, POST /api/events, invalid floods)
         api_latencies = []
         api_errors = 0
 
         def worker(i):
             t0 = time.perf_counter()
             if i % 4 == 0:
-                c, _, _ = self._http("GET", "/api/simulate?scenario=dirty_pipe")
+                c, _, _ = self._http("POST", "/api/simulate", payload={"scenario": "dirty_pipe"})
                 ok = (c == 200)
             elif i % 4 == 1:
                 c, _, _ = self._http("GET", "/api/metrics")

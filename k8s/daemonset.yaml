@@ -20,13 +20,18 @@ spec:
       hostNetwork: true
       containers:
       - name: ebpf-gnn-daemon
-        image: antigravity/ebpf-gnn:latest
-        imagePullPolicy: IfNotPresent
+        # Replace tag with verified build-time immutable digest (@sha256:...) before cluster rollout
+        image: ghcr.io/sajeevnetworksolutions-lgtm/ebpf-gnn:3.1.0
+        imagePullPolicy: Always
         securityContext:
           privileged: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
+            drop:
+            - ALL
+            # Linux >= 5.8 CO-RE eBPF requires CAP_BPF + CAP_PERFMON + CAP_SYS_RESOURCE (avoids CAP_SYS_ADMIN)
             add:
-            - SYS_ADMIN
             - BPF
             - PERFMON
             - SYS_RESOURCE

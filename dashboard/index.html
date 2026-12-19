@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>eBPF-GNN | Enterprise Container Escape SOC</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='8' y1='6' x2='56' y2='58' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230284C7'/%3E%3Cstop offset='100%25' stop-color='%234F46E5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M32 4L10 13V30.5C10 44.6 19.4 56.6 32 60C44.6 56.6 54 44.6 54 30.5V13L32 4Z' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='21' r='4.2' fill='%23FDE047'/%3E%3Ccircle cx='22' cy='36' r='3.6' fill='%2338BDF8'/%3E%3Ccircle cx='42' cy='36' r='3.6' fill='%2338BDF8'/%3E%3C/svg%3E">
-    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script type="text/javascript" src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js" crossorigin="anonymous"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
@@ -591,7 +591,7 @@
                 </div>
 
                 <!-- Standard Sign-In Form -->
-                <form id="form-login" onsubmit="handleLogin(event)">
+                <form id="form-login">
                     <h2 style="margin:0 0 4px 0; font-size:19px; font-weight:800;">SOC Operator Sign In</h2>
                     <p style="margin:0 0 16px 0; font-size:12.5px; color:var(--text-secondary);">Authenticate with your enterprise account credentials.</p>
 
@@ -604,20 +604,20 @@
                         <label for="login-password">Password</label>
                         <div style="display:flex; gap:6px;">
                             <input id="login-password" type="password" autocomplete="current-password" required placeholder="Enter password" class="soc-input">
-                            <button type="button" onclick="togglePwVis('login-password', this)" class="btn btn-ghost">Show</button>
+                            <button id="btn-toggle-login-pw" type="button" class="btn btn-ghost">Show</button>
                         </div>
                     </div>
 
                     <button id="btn-login-submit" type="submit" class="btn btn-primary" style="width:100%; padding:10px;">Sign In to SOC Console</button>
 
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:12px;">
-                        <button type="button" onclick="switchAuthSubView('reset')" class="btn btn-ghost">Reset Password</button>
+                        <button id="btn-show-reset" type="button" class="btn btn-ghost">Reset Password</button>
                         <span class="mono" style="color:var(--text-muted); font-size:11px;">Session Cookie (HttpOnly)</span>
                     </div>
                 </form>
 
                 <!-- First-Run Administrator Bootstrap Form -->
-                <form id="form-setup" class="hidden" onsubmit="handleInitialSetup(event)">
+                <form id="form-setup" class="hidden">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
                         <h2 style="margin:0; font-size:18px; font-weight:800;">First-Run Administrator Setup</h2>
                         <span class="pill pill-cyan mono">ONE-TIME</span>
@@ -657,19 +657,19 @@
                 <div id="form-reset" class="hidden">
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                         <h2 style="margin:0; font-size:18px; font-weight:800;">Password Reset</h2>
-                        <button type="button" onclick="switchAuthSubView('login')" class="btn btn-ghost">Back to Sign In</button>
+                        <button id="btn-back-login" type="button" class="btn btn-ghost">Back to Sign In</button>
                     </div>
                     <p style="margin:0 0 12px 0; font-size:12px; color:var(--text-secondary);">
                         Request an administrator-assisted reset notice, or apply a one-time reset token issued by your Super Administrator.
                     </p>
-                    <form onsubmit="handleResetRequest(event)" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border-subtle);">
+                    <form id="form-reset-request" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border-subtle);">
                         <div class="field" style="margin-bottom:8px;">
                             <label for="reset-req-ident">Account Username or Email</label>
                             <input id="reset-req-ident" type="text" required placeholder="analyst@soc.local" class="soc-input">
                         </div>
                         <button type="submit" class="btn btn-ghost">Log Password Reset Request</button>
                     </form>
-                    <form onsubmit="handleResetConfirm(event)">
+                    <form id="form-reset-confirm">
                         <div class="field" style="margin-bottom:8px;">
                             <label for="reset-token">One-Time Reset Token</label>
                             <input id="reset-token" type="text" required placeholder="Paste admin-issued reset token" class="soc-input mono">
@@ -687,7 +687,7 @@
 
     <!-- ==================== AUTHENTICATED ENTERPRISE SOC CONSOLE ==================== -->
     <div id="soc-workspace" class="enterprise-layout hidden">
-        <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+        <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
 
         <!-- Navigation Sidebar -->
         <aside id="app-sidebar" class="sidebar" aria-label="SOC Primary Navigation">
@@ -719,19 +719,19 @@
 
                 <div class="nav-section-title">Security Operations</div>
                 <nav class="nav-list">
-                    <button id="nav-overview" class="nav-btn active" onclick="switchView('overview')">
+                    <button id="nav-overview" class="nav-btn active">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                         Overview &amp; Provenance
                     </button>
-                    <button id="nav-incidents" class="nav-btn" onclick="switchView('incidents')">
+                    <button id="nav-incidents" class="nav-btn">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                         Incidents &amp; Alerts
                     </button>
-                    <button id="nav-operations" class="nav-btn" onclick="switchView('operations')">
+                    <button id="nav-operations" class="nav-btn">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                         Ingest &amp; Containment
                     </button>
-                    <button id="nav-diagnostics" class="nav-btn" onclick="switchView('diagnostics')">
+                    <button id="nav-diagnostics" class="nav-btn">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                         Health, Models &amp; Audits
                     </button>
@@ -740,7 +740,7 @@
                 <div id="nav-admin-group" class="hidden">
                     <div class="nav-section-title">Administration</div>
                     <nav class="nav-list">
-                        <button id="nav-admin" class="nav-btn" onclick="switchView('admin')">
+                        <button id="nav-admin" class="nav-btn">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                             User &amp; Access Control
                         </button>
@@ -761,11 +761,11 @@
             <!-- Banners -->
             <div id="error-banner" class="banner banner-error" role="alert">
                 <div class="banner-left"><span id="error-banner-text" class="banner-text mono"></span></div>
-                <button onclick="hideError()" class="btn btn-ghost">Dismiss</button>
+                <button id="btn-hide-error" class="btn btn-ghost">Dismiss</button>
             </div>
             <div id="ingest-banner" class="banner banner-success" role="status">
                 <div class="banner-left"><span id="ingest-banner-text" class="banner-text mono"></span></div>
-                <button onclick="hideSuccess()" class="btn btn-ghost">Close</button>
+                <button id="btn-hide-success" class="btn btn-ghost">Close</button>
             </div>
             <div id="rbac-readonly-banner" class="banner banner-warn">
                 <div class="banner-left"><span id="rbac-readonly-text"></span></div>
@@ -774,7 +774,7 @@
             <!-- Topbar -->
             <header class="soc-card topbar">
                 <div class="topbar-left">
-                    <button id="btn-mobile-menu" onclick="toggleSidebar(true)" class="btn btn-ghost mobile-menu-btn" aria-label="Open Navigation Menu">Menu</button>
+                    <button id="btn-mobile-menu" class="btn btn-ghost mobile-menu-btn" aria-label="Open Navigation Menu">Menu</button>
                     <div>
                         <h1 style="margin:0; font-size:18px; font-weight:800; letter-spacing:-0.01em;">Container Escape Detection &amp; Mitigation Console</h1>
                         <div style="font-size:11.5px; color:var(--text-secondary);">Zero-Day Kernel Provenance DAG + GraphSAGE Runtime Security Operations</div>
@@ -788,20 +788,20 @@
                     <span id="badge-k8s-mode" class="pill pill-purple mono">K8s: simulation_dry_run</span>
                     <span id="badge-updated" class="pill pill-muted mono">UPDATED: --</span>
 
-                    <div id="profile-chip" class="profile-chip" onclick="toggleProfileMenu(event)">
+                    <div id="profile-chip" class="profile-chip">
                         <span id="profile-avatar" class="profile-avatar">U</span>
                         <div style="text-align:left; line-height:1.2;">
                             <div id="profile-name" style="font-weight:700; color:var(--text-primary);">Operator</div>
                             <div id="profile-role" class="mono" style="font-size:10px; color:var(--cyan);">Role</div>
                         </div>
-                        <div id="profile-menu" class="profile-menu" onclick="event.stopPropagation()">
+                        <div id="profile-menu" class="profile-menu">
                             <div style="border-bottom:1px solid var(--border-subtle); padding-bottom:8px;">
                                 <div id="menu-fullname" style="font-weight:700; font-size:13px;">--</div>
                                 <div id="menu-email" class="mono" style="font-size:11px; color:var(--text-muted);">--</div>
                                 <div id="menu-expiry" class="mono" style="font-size:10px; color:var(--text-muted); margin-top:4px;">Session: --</div>
                             </div>
-                            <button onclick="openChangePasswordModal()" class="btn btn-ghost" style="width:100%; justify-content:flex-start;">Change Password</button>
-                            <button id="btn-logout" onclick="handleLogout()" class="btn btn-crimson" style="width:100%; justify-content:flex-start;">Sign Out</button>
+                            <button id="btn-open-change-pw" class="btn btn-ghost" style="width:100%; justify-content:flex-start;">Change Password</button>
+                            <button id="btn-logout" class="btn btn-crimson" style="width:100%; justify-content:flex-start;">Sign Out</button>
                         </div>
                     </div>
                 </div>
@@ -846,19 +846,19 @@
                     <div class="scenario-group">
                         <span class="scenario-group-label">Benign Kubernetes Workloads (Synthetic Baseline · Zero Quarantine Expected)</span>
                         <div class="btn-row">
-                            <button id="btn-sim-nginx" onclick="simulate('nginx')" class="btn btn-benign">Nginx</button>
-                            <button id="btn-sim-redis" onclick="simulate('redis')" class="btn btn-benign">Redis</button>
-                            <button id="btn-sim-cicd" onclick="simulate('cicd')" class="btn btn-benign">CI/CD Build</button>
+                            <button id="btn-sim-nginx" data-scenario="nginx" class="btn btn-benign">Nginx</button>
+                            <button id="btn-sim-redis" data-scenario="redis" class="btn btn-benign">Redis</button>
+                            <button id="btn-sim-cicd" data-scenario="cicd" class="btn btn-benign">CI/CD Build</button>
                         </div>
                     </div>
                     <div class="scenario-group">
                         <span class="scenario-group-label">Container Escape &amp; Privilege Escalation Vectors (Synthetic Attacks)</span>
                         <div class="btn-row">
-                            <button id="btn-sim-dirty_pipe" onclick="simulate('dirty_pipe')" class="btn btn-attack">Dirty Pipe</button>
-                            <button id="btn-sim-runc_leak" onclick="simulate('runc_leak')" class="btn btn-attack">runc Leak</button>
-                            <button id="btn-sim-cgroup_esc" onclick="simulate('cgroup_esc')" class="btn btn-attack">CAP_SYS_ADMIN</button>
-                            <button id="btn-sim-docker_sock" onclick="simulate('docker_sock')" class="btn btn-attack">Docker Sock</button>
-                            <button id="btn-sim-ptrace" onclick="simulate('ptrace')" class="btn btn-attack">ptrace T1055</button>
+                            <button id="btn-sim-dirty_pipe" data-scenario="dirty_pipe" class="btn btn-attack">Dirty Pipe</button>
+                            <button id="btn-sim-runc_leak" data-scenario="runc_leak" class="btn btn-attack">runc Leak</button>
+                            <button id="btn-sim-cgroup_esc" data-scenario="cgroup_esc" class="btn btn-attack">CAP_SYS_ADMIN</button>
+                            <button id="btn-sim-docker_sock" data-scenario="docker_sock" class="btn btn-attack">Docker Sock</button>
+                            <button id="btn-sim-ptrace" data-scenario="ptrace" class="btn btn-attack">ptrace T1055</button>
                         </div>
                     </div>
                 </section>
@@ -872,10 +872,10 @@
                             </div>
                             <div class="dag-toolbar">
                                 <span id="dag-counts" class="pill pill-muted mono">0 nodes · 0 edges</span>
-                                <button id="btn-dag-zoom-in" onclick="dagZoom(1.25)" class="btn btn-ghost">+</button>
-                                <button id="btn-dag-zoom-out" onclick="dagZoom(0.8)" class="btn btn-ghost">-</button>
-                                <button id="btn-dag-fit" onclick="dagFit()" class="btn btn-ghost">Fit</button>
-                                <button id="btn-dag-clear" onclick="clearDagView()" class="btn btn-ghost">Clear</button>
+                                <button id="btn-dag-zoom-in" class="btn btn-ghost">+</button>
+                                <button id="btn-dag-zoom-out" class="btn btn-ghost">-</button>
+                                <button id="btn-dag-fit" class="btn btn-ghost">Fit</button>
+                                <button id="btn-dag-clear" class="btn btn-ghost">Clear</button>
                             </div>
                         </div>
 
@@ -960,7 +960,7 @@
                         <div style="display:flex; flex-direction:column; gap:6px; flex-grow:1;">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
                                 <span class="sub-box-title" style="margin:0;">Mitigation &amp; Event Audit Stream (Dry-Run)</span>
-                                <button onclick="document.getElementById('mitigation-log').innerHTML=''" class="btn btn-ghost">Clear Log</button>
+                                <button id="btn-clear-mit-log" class="btn btn-ghost">Clear Log</button>
                             </div>
                             <div id="mitigation-log" class="audit-terminal mono"></div>
                         </div>
@@ -977,15 +977,15 @@
                             <p class="section-sub">Filter breakout alerts, inspect causal indicators, and update analyst investigation status</p>
                         </div>
                         <div class="btn-row">
-                            <select id="alert-filter-mitre" onchange="renderAlertsTable()" class="soc-select mono" style="width:auto;">
+                            <select id="alert-filter-mitre" class="soc-select mono" style="width:auto;">
                                 <option value="ALL">All MITRE Techniques</option>
                                 <option value="T1068">T1068 (Privilege Escalation)</option>
                                 <option value="T1611">T1611 (Escape to Host)</option>
                                 <option value="T1610">T1610 (Deploy Container)</option>
                                 <option value="T1055">T1055 (Process Injection)</option>
                             </select>
-                            <input id="alert-filter-search" oninput="renderAlertsTable()" type="text" placeholder="Filter pod or scenario..." class="soc-input mono" style="width:190px;">
-                            <button id="btn-refresh-alerts" onclick="refreshAlerts()" class="btn btn-ghost">Refresh</button>
+                            <input id="alert-filter-search" type="text" placeholder="Filter pod or scenario..." class="soc-input mono" style="width:190px;">
+                            <button id="btn-refresh-alerts" class="btn btn-ghost">Refresh</button>
                         </div>
                     </div>
 
@@ -1038,7 +1038,7 @@
                                 </div>
                                 <div class="field">
                                     <label>&nbsp;</label>
-                                    <button id="btn-save-triage" onclick="saveIncidentTriage()" class="btn btn-primary" style="width:100%;">Update Investigation</button>
+                                    <button id="btn-save-triage" class="btn btn-primary" style="width:100%;">Update Investigation</button>
                                 </div>
                             </div>
                             <div class="field">
@@ -1087,7 +1087,7 @@
                                 <label class="checkbox-label"><input id="ev-host-ns" type="checkbox"> Host Namespace (UID 0 + CAP_SYS_ADMIN)</label>
                                 <label class="checkbox-label"><input id="ev-cap-ptrace" type="checkbox"> CAP_SYS_PTRACE</label>
                             </div>
-                            <button id="btn-submit-event" onclick="submitCustomEvent()" class="btn btn-primary">Submit Telemetry Event</button>
+                            <button id="btn-submit-event" class="btn btn-primary">Submit Telemetry Event</button>
                         </div>
                     </section>
 
@@ -1108,10 +1108,10 @@
                         <div class="sub-box">
                             <div class="sub-box-title">Select &amp; Execute Containment Policy (Dry-Run)</div>
                             <div class="btn-row">
-                                <button id="btn-mit-isolate" onclick="runPolicyAction('mitigate', 'QUARANTINE_ISOLATE')" class="btn btn-purple">QUARANTINE_ISOLATE</button>
-                                <button id="btn-mit-evict" onclick="runPolicyAction('mitigate', 'QUARANTINE_AND_EVICT')" class="btn btn-crimson">QUARANTINE_AND_EVICT</button>
-                                <button id="btn-mit-alert" onclick="runPolicyAction('mitigate', 'ALERT_ONLY')" class="btn btn-amber">ALERT_ONLY</button>
-                                <button id="btn-exec-rollback" onclick="runPolicyAction('rollback', null)" class="btn btn-ghost">ROLLBACK</button>
+                                <button id="btn-mit-isolate" class="btn btn-purple">QUARANTINE_ISOLATE</button>
+                                <button id="btn-mit-evict" class="btn btn-crimson">QUARANTINE_AND_EVICT</button>
+                                <button id="btn-mit-alert" class="btn btn-amber">ALERT_ONLY</button>
+                                <button id="btn-exec-rollback" class="btn btn-ghost">ROLLBACK</button>
                             </div>
                         </div>
                         <div class="sub-box" style="flex-grow:1;">
@@ -1130,7 +1130,7 @@
                             <h2 class="section-title">System Health, Model Checkpoints &amp; Telemetry Diagnostics</h2>
                             <p class="section-sub">Runtime engine health alongside v1 &amp; v3 GraphSAGE research artifacts</p>
                         </div>
-                        <button id="btn-refresh-health" onclick="refreshHealthAndMetrics()" class="btn btn-ghost">Check Health</button>
+                        <button id="btn-refresh-health" class="btn btn-ghost">Check Health</button>
                     </div>
                     <div class="health-grid mono">
                         <div class="health-tile"><div class="health-tile-k">Backend API</div><div id="sys-api-status" class="health-tile-v" style="color:var(--emerald);">CHECKING...</div></div>
@@ -1156,7 +1156,7 @@
                             <h2 class="section-title">Mitigation &amp; Security Audit Logs</h2>
                             <p class="section-sub">Combined dry-run Kubernetes containment history &amp; authentication/RBAC audit stream (Security Admin+)</p>
                         </div>
-                        <button onclick="refreshAuditLogs()" class="btn btn-ghost">Refresh Logs</button>
+                        <button id="btn-refresh-audit" class="btn btn-ghost">Refresh Logs</button>
                     </div>
                     <div class="table-wrap">
                         <table>
@@ -1189,7 +1189,7 @@
                         </div>
                         <span class="pill pill-purple mono">RBAC ADMIN</span>
                     </div>
-                    <form onsubmit="handleCreateUser(event)" class="form-grid-3">
+                    <form id="form-create-user" class="form-grid-3">
                         <div class="field"><label for="new-u-username">Username</label><input id="new-u-username" type="text" required class="soc-input mono" placeholder="jdoe_analyst"></div>
                         <div class="field"><label for="new-u-email">Email</label><input id="new-u-email" type="email" required class="soc-input" placeholder="jdoe@soc.local"></div>
                         <div class="field"><label for="new-u-fullname">Full Name</label><input id="new-u-fullname" type="text" required class="soc-input" placeholder="Jane Doe"></div>
@@ -1215,7 +1215,7 @@
                             <h2 class="section-title">User Accounts &amp; Role Assignments</h2>
                             <p class="section-sub">Edit roles, activate/deactivate accounts, issue one-time reset tokens, and revoke sessions</p>
                         </div>
-                        <button onclick="refreshAdminUsers()" class="btn btn-ghost">Refresh Users</button>
+                        <button id="btn-refresh-users" class="btn btn-ghost">Refresh Users</button>
                     </div>
                     <div class="table-wrap">
                         <table>
@@ -1272,10 +1272,10 @@
 
     <!-- Change Password Modal -->
     <div id="modal-change-pw" class="modal-backdrop">
-        <form class="soc-card modal-box" onsubmit="handleChangePassword(event)">
+        <form id="form-change-pw" class="soc-card modal-box">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <h3 style="margin:0; font-size:16px; font-weight:800;">Change Account Password</h3>
-                <button type="button" onclick="closeChangePasswordModal()" class="btn btn-ghost">Close</button>
+                <button id="btn-close-change-pw" type="button" class="btn btn-ghost">Close</button>
             </div>
             <p style="margin:0; font-size:12px; color:var(--text-secondary);">Changing your password automatically revokes all other active sessions for your account.</p>
             <div class="field"><label for="cp-current">Current Password</label><input id="cp-current" type="password" required class="soc-input"></div>
@@ -1756,7 +1756,11 @@
 
                 const hBadge = document.getElementById('badge-health');
                 hBadge.className = 'pill pill-ok mono';
-                hBadge.innerHTML = `<span class="pulse-dot pulse-live"></span>HEALTH: ${health.status.toUpperCase()} (${health.model_loaded ? 'GNN' : 'NO-MODEL'})`;
+                hBadge.textContent = '';
+                const pulse = document.createElement('span');
+                pulse.className = 'pulse-dot pulse-live';
+                hBadge.appendChild(pulse);
+                hBadge.appendChild(document.createTextNode(`HEALTH: ${String(health.status || 'ok').toUpperCase()} (${health.model_loaded ? 'GNN' : 'NO-MODEL'})`));
 
                 const ebpfSupported = health.ebpf_environment && health.ebpf_environment.supported;
                 const collectorLabel = ebpfSupported ? 'LIVE KERNEL eBPF' : `SIMULATOR (${health.ebpf_environment.os})`;
@@ -1843,18 +1847,40 @@
                 const cls = a.threat_classification || 'ESCAPED';
                 const badgeClass = cls === 'MITIGATED' ? 'pill-purple' : 'pill-crimson';
                 const invSt = a.investigation_status || 'NEW';
-                tr.innerHTML = `
-                    <td>#${a.id}</td>
-                    <td>${formatShortTime(a.timestamp_utc)}</td>
-                    <td>${a.pod_name} (${a.namespace})</td>
-                    <td>${a.scenario}</td>
-                    <td>${(Number(a.breakout_score ?? 0) * 100).toFixed(1)}%</td>
-                    <td>${a.mitre_id || '--'} · ${a.mitre_name || ''}</td>
-                    <td><span class="pill ${badgeClass} mono">${cls}</span></td>
-                    <td><span class="pill pill-cyan mono">${invSt}</span></td>
-                    <td>${a.policy} (${a.execution_mode})</td>
-                    <td><button class="btn btn-ghost" onclick="selectIncident(${a.id})">Investigate</button></td>
-                `;
+
+                const addTextCell = (val) => {
+                    const td = document.createElement('td');
+                    td.textContent = val;
+                    tr.appendChild(td);
+                };
+                const addPillCell = (text, pCls) => {
+                    const td = document.createElement('td');
+                    const sp = document.createElement('span');
+                    sp.className = `pill ${pCls} mono`;
+                    sp.textContent = text;
+                    td.appendChild(sp);
+                    tr.appendChild(td);
+                };
+
+                addTextCell(`#${a.id}`);
+                addTextCell(formatShortTime(a.timestamp_utc));
+                addTextCell(`${a.pod_name || ''} (${a.namespace || ''})`);
+                addTextCell(a.scenario || '');
+                addTextCell(`${(Number(a.breakout_score ?? 0) * 100).toFixed(1)}%`);
+                addTextCell(`${a.mitre_id || '--'} · ${a.mitre_name || ''}`);
+                addPillCell(cls, badgeClass);
+                addPillCell(invSt, 'pill-cyan');
+                addTextCell(`${a.policy || ''} (${a.execution_mode || ''})`);
+
+                const actTd = document.createElement('td');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-ghost';
+                btn.textContent = 'Investigate';
+                btn.addEventListener('click', () => selectIncident(a.id));
+                actTd.appendChild(btn);
+                tr.appendChild(actTd);
+
                 tbody.appendChild(tr);
             });
         }
@@ -1964,7 +1990,11 @@
             setScenarioLoading(true, scenario);
             appendLog(`[CMD] Triggering synthetic scenario '${scenario}'...`, '#0369a1');
             try {
-                const res = await fetch(`/api/simulate?scenario=${encodeURIComponent(scenario)}`);
+                const res = await fetch('/api/simulate', {
+                    method: 'POST',
+                    headers: authHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ scenario })
+                });
                 if (res.status === 401) { enterAuthPortal(false); return; }
                 const data = await res.json();
                 if (!res.ok) { showError(data.error || `Simulation error (HTTP ${res.status})`); return; }
@@ -2050,17 +2080,26 @@
             logs.slice(0, 60).forEach(l => {
                 const tr = document.createElement('tr');
                 const cls = l.status === 'DENIED' || l.status === 'FAILURE' ? 'pill-crimson' : 'pill-ok';
-                tr.innerHTML = `
-                    <td>${formatShortTime(l.timestamp_utc)}</td>
-                    <td></td><td></td><td></td><td></td>
-                    <td><span class="pill ${cls} mono">${l.status}</span></td>
-                    <td></td>
-                `;
-                tr.children[1].textContent = l.actor_username;
-                tr.children[2].textContent = l.actor_role || '--';
-                tr.children[3].textContent = l.action;
-                tr.children[4].textContent = l.target || '--';
-                tr.children[6].textContent = l.details || '--';
+                [
+                    formatShortTime(l.timestamp_utc),
+                    l.actor_username || '--',
+                    l.actor_role || '--',
+                    l.action || '--',
+                    l.target || '--',
+                ].forEach(val => {
+                    const td = document.createElement('td');
+                    td.textContent = val;
+                    tr.appendChild(td);
+                });
+                const stTd = document.createElement('td');
+                const stSpan = document.createElement('span');
+                stSpan.className = `pill ${cls} mono`;
+                stSpan.textContent = l.status || '--';
+                stTd.appendChild(stSpan);
+                tr.appendChild(stTd);
+                const detTd = document.createElement('td');
+                detTd.textContent = l.details || '--';
+                tr.appendChild(detTd);
                 tbody.appendChild(tr);
             });
         }
@@ -2073,27 +2112,67 @@
             tbody.innerHTML = '';
             (data.users || []).forEach(u => {
                 const tr = document.createElement('tr');
-                tr.innerHTML = `
-                    <td>#${u.id}</td>
-                    <td></td><td></td>
-                    <td>
-                        <select class="soc-select mono" style="padding:4px 6px; font-size:11px;" onchange="adminUpdateRole(${u.id}, this.value)">
-                            <option value="viewer" ${u.role === 'viewer' ? 'selected' : ''}>viewer</option>
-                            <option value="security_analyst" ${u.role === 'security_analyst' ? 'selected' : ''}>security_analyst</option>
-                            <option value="security_admin" ${u.role === 'security_admin' ? 'selected' : ''}>security_admin</option>
-                            <option value="super_admin" ${u.role === 'super_admin' ? 'selected' : ''}>super_admin</option>
-                        </select>
-                    </td>
-                    <td><span class="pill ${u.is_active ? 'pill-ok' : 'pill-crimson'} mono">${u.is_active ? 'ACTIVE' : 'DISABLED'}</span></td>
-                    <td>${formatShortTime(u.last_login_utc)}</td>
-                    <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                        <button class="btn btn-ghost" onclick="adminToggleActive(${u.id}, ${!u.is_active})">${u.is_active ? 'Deactivate' : 'Activate'}</button>
-                        <button class="btn btn-amber" style="padding:4px 8px; font-size:11px;" onclick="adminRevokeSessions(${u.id})">Revoke Sessions</button>
-                        <button class="btn btn-purple" style="padding:4px 8px; font-size:11px;" onclick="adminIssueReset('${u.username}')">Reset Token</button>
-                    </td>
-                `;
-                tr.children[1].textContent = `${u.username} (${u.full_name})`;
-                tr.children[2].textContent = u.email;
+
+                const idTd = document.createElement('td');
+                idTd.textContent = `#${u.id}`;
+                tr.appendChild(idTd);
+
+                const nameTd = document.createElement('td');
+                nameTd.textContent = `${u.username} (${u.full_name})`;
+                tr.appendChild(nameTd);
+
+                const emailTd = document.createElement('td');
+                emailTd.textContent = u.email;
+                tr.appendChild(emailTd);
+
+                const roleTd = document.createElement('td');
+                const roleSel = document.createElement('select');
+                roleSel.className = 'soc-select mono';
+                roleSel.style.cssText = 'padding:4px 6px; font-size:11px;';
+                ['viewer', 'security_analyst', 'security_admin', 'super_admin'].forEach(r => {
+                    const opt = document.createElement('option');
+                    opt.value = r;
+                    opt.textContent = r;
+                    opt.selected = u.role === r;
+                    roleSel.appendChild(opt);
+                });
+                roleSel.addEventListener('change', () => adminUpdateRole(u.id, roleSel.value));
+                roleTd.appendChild(roleSel);
+                tr.appendChild(roleTd);
+
+                const statusTd = document.createElement('td');
+                const statusPill = document.createElement('span');
+                statusPill.className = `pill ${u.is_active ? 'pill-ok' : 'pill-crimson'} mono`;
+                statusPill.textContent = u.is_active ? 'ACTIVE' : 'DISABLED';
+                statusTd.appendChild(statusPill);
+                tr.appendChild(statusTd);
+
+                const loginTd = document.createElement('td');
+                loginTd.textContent = formatShortTime(u.last_login_utc);
+                tr.appendChild(loginTd);
+
+                const actTd = document.createElement('td');
+                actTd.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap;';
+                const toggleBtn = document.createElement('button');
+                toggleBtn.type = 'button';
+                toggleBtn.className = 'btn btn-ghost';
+                toggleBtn.textContent = u.is_active ? 'Deactivate' : 'Activate';
+                toggleBtn.addEventListener('click', () => adminToggleActive(u.id, !u.is_active));
+                const revBtn = document.createElement('button');
+                revBtn.type = 'button';
+                revBtn.className = 'btn btn-amber';
+                revBtn.style.cssText = 'padding:4px 8px; font-size:11px;';
+                revBtn.textContent = 'Revoke Sessions';
+                revBtn.addEventListener('click', () => adminRevokeSessions(u.id));
+                const rstBtn = document.createElement('button');
+                rstBtn.type = 'button';
+                rstBtn.className = 'btn btn-purple';
+                rstBtn.style.cssText = 'padding:4px 8px; font-size:11px;';
+                rstBtn.textContent = 'Reset Token';
+                rstBtn.addEventListener('click', () => adminIssueReset(u.username));
+                actTd.append(toggleBtn, revBtn, rstBtn);
+                tr.appendChild(actTd);
+
                 tbody.appendChild(tr);
             });
 
@@ -2101,8 +2180,11 @@
             sBody.innerHTML = '';
             (data.active_sessions || []).forEach(s => {
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td></td><td>${s.role}</td><td>${s.ip_address}</td><td>${formatShortTime(s.expires_at_utc)}</td>`;
-                tr.children[0].textContent = s.username;
+                [s.username, s.role, s.ip_address, formatShortTime(s.expires_at_utc)].forEach(val => {
+                    const td = document.createElement('td');
+                    td.textContent = val || '--';
+                    tr.appendChild(td);
+                });
                 sBody.appendChild(tr);
             });
 
@@ -2113,8 +2195,17 @@
                 lBody.innerHTML = '';
                 (aud.login_history || []).forEach(h => {
                     const tr = document.createElement('tr');
-                    tr.innerHTML = `<td>${formatShortTime(h.timestamp_utc)}</td><td></td><td>${h.action}</td><td><span class="pill ${h.status === 'SUCCESS' ? 'pill-ok' : 'pill-crimson'} mono">${h.status}</span></td>`;
-                    tr.children[1].textContent = h.actor_username;
+                    [formatShortTime(h.timestamp_utc), h.actor_username, h.action].forEach(val => {
+                        const td = document.createElement('td');
+                        td.textContent = val || '--';
+                        tr.appendChild(td);
+                    });
+                    const stTd = document.createElement('td');
+                    const stSpan = document.createElement('span');
+                    stSpan.className = `pill ${h.status === 'SUCCESS' ? 'pill-ok' : 'pill-crimson'} mono`;
+                    stSpan.textContent = h.status || '--';
+                    stTd.appendChild(stSpan);
+                    tr.appendChild(stTd);
                     lBody.appendChild(tr);
                 });
             }
@@ -2184,7 +2275,66 @@
             showSuccess(`One-time reset token for '${username}' (valid 15m): ${data.one_time_token}`);
         }
 
+        function bindStaticControls() {
+            document.getElementById('form-login')?.addEventListener('submit', handleLogin);
+            document.getElementById('form-setup')?.addEventListener('submit', handleInitialSetup);
+            document.getElementById('form-reset-request')?.addEventListener('submit', handleResetRequest);
+            document.getElementById('form-reset-confirm')?.addEventListener('submit', handleResetConfirm);
+            document.getElementById('form-create-user')?.addEventListener('submit', handleCreateUser);
+            document.getElementById('form-change-pw')?.addEventListener('submit', handleChangePassword);
+
+            document.getElementById('btn-toggle-login-pw')?.addEventListener('click', (e) => togglePwVis('login-password', e.currentTarget));
+            document.getElementById('btn-show-reset')?.addEventListener('click', () => switchAuthSubView('reset'));
+            document.getElementById('btn-back-login')?.addEventListener('click', () => switchAuthSubView('login'));
+
+            document.getElementById('sidebar-backdrop')?.addEventListener('click', () => toggleSidebar(false));
+            document.getElementById('btn-mobile-menu')?.addEventListener('click', () => toggleSidebar(true));
+
+            document.getElementById('nav-overview')?.addEventListener('click', () => switchView('overview'));
+            document.getElementById('nav-incidents')?.addEventListener('click', () => switchView('incidents'));
+            document.getElementById('nav-operations')?.addEventListener('click', () => switchView('operations'));
+            document.getElementById('nav-diagnostics')?.addEventListener('click', () => switchView('diagnostics'));
+            document.getElementById('nav-admin')?.addEventListener('click', () => switchView('admin'));
+
+            document.getElementById('btn-hide-error')?.addEventListener('click', hideError);
+            document.getElementById('btn-hide-success')?.addEventListener('click', hideSuccess);
+            document.getElementById('profile-chip')?.addEventListener('click', toggleProfileMenu);
+            document.getElementById('profile-menu')?.addEventListener('click', (e) => e.stopPropagation());
+            document.getElementById('btn-open-change-pw')?.addEventListener('click', openChangePasswordModal);
+            document.getElementById('btn-close-change-pw')?.addEventListener('click', closeChangePasswordModal);
+            document.getElementById('btn-logout')?.addEventListener('click', handleLogout);
+
+            document.querySelectorAll('[data-scenario]').forEach(btn => {
+                btn.addEventListener('click', () => simulate(btn.getAttribute('data-scenario')));
+            });
+
+            document.getElementById('btn-dag-zoom-in')?.addEventListener('click', () => dagZoom(1.25));
+            document.getElementById('btn-dag-zoom-out')?.addEventListener('click', () => dagZoom(0.8));
+            document.getElementById('btn-dag-fit')?.addEventListener('click', dagFit);
+            document.getElementById('btn-dag-clear')?.addEventListener('click', clearDagView);
+
+            document.getElementById('btn-clear-mit-log')?.addEventListener('click', () => {
+                const logEl = document.getElementById('mitigation-log');
+                if (logEl) logEl.textContent = '';
+            });
+            document.getElementById('alert-filter-mitre')?.addEventListener('change', renderAlertsTable);
+            document.getElementById('alert-filter-search')?.addEventListener('input', renderAlertsTable);
+            document.getElementById('btn-refresh-alerts')?.addEventListener('click', refreshAlerts);
+            document.getElementById('btn-save-triage')?.addEventListener('click', saveIncidentTriage);
+            document.getElementById('btn-submit-event')?.addEventListener('click', submitCustomEvent);
+
+            document.getElementById('btn-mit-isolate')?.addEventListener('click', () => runPolicyAction('mitigate', 'QUARANTINE_ISOLATE'));
+            document.getElementById('btn-mit-evict')?.addEventListener('click', () => runPolicyAction('mitigate', 'QUARANTINE_AND_EVICT'));
+            document.getElementById('btn-mit-alert')?.addEventListener('click', () => runPolicyAction('mitigate', 'ALERT_ONLY'));
+            document.getElementById('btn-exec-rollback')?.addEventListener('click', () => runPolicyAction('rollback', null));
+
+            document.getElementById('btn-refresh-health')?.addEventListener('click', refreshHealthAndMetrics);
+            document.getElementById('btn-refresh-audit')?.addEventListener('click', refreshAuditLogs);
+            document.getElementById('btn-refresh-users')?.addEventListener('click', refreshAdminUsers);
+        }
+
         window.onload = async () => {
+            bindStaticControls();
             let needsSetup = false;
             try {
                 const hRes = await fetch('/api/health');
@@ -2193,7 +2343,7 @@
                     needsSetup = Boolean(h.needs_initial_setup);
                     document.getElementById('auth-health-pill').textContent = `API: ${h.status.toUpperCase()}`;
                     document.getElementById('auth-health-pill').className = 'pill pill-ok mono';
-                    document.getElementById('auth-mode-pill').textContent = `K8s: ${h.k8s_execution_mode}`;
+                    document.getElementById('auth-mode-pill').textContent = h.k8s_execution_mode ? `K8s: ${h.k8s_execution_mode}` : 'SOC: AUTH REQUIRED';
                 }
             } catch (e) {
                 document.getElementById('auth-health-pill').textContent = 'API: UNREACHABLE';

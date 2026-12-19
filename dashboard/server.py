@@ -25,9 +25,11 @@ from datetime import datetime, timezone
 import hmac
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 import re
+import secrets
 import threading
 import time
 import urllib.parse
@@ -188,8 +190,12 @@ class SocRuntimeState:
             return True
         now = time.monotonic()
         with self.lock:
-            q = self._rate_buckets.setdefault(client_ip, deque())
             cutoff = now - self.rate_limit_window_s
+            if len(self._rate_buckets) > 4096:
+                stale = [ip for ip, b in self._rate_buckets.items() if not b or b[-1] < cutoff]
+                for ip in stale:
+                    self._rate_buckets.pop(ip, None)
+            q = self._rate_buckets.setdefault(client_ip, deque())
             while q and q[0] < cutoff:
                 q.popleft()
             if len(q) >= limit:
@@ -259,6 +265,8 @@ class SocRuntimeState:
         scenario: str = "live_stream",
         persistent_dag: bool = False,
         actor_username: str = "system",
+        actor_role: str = "system",
+        actor_permissions: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         with self.lock:
             dag = self.live_dag if persistent_dag else ProvenanceDAG()
@@ -284,13 +292,33 @@ class SocRuntimeState:
 
             if inference_res["is_anomalous"]:
                 self.anomalies_detected += 1
-                mitigation_res = self.mitigator.execute_mitigation(
-                    pod_name=pod_name,
-                    namespace=namespace,
-                    subgraph=subgraph,
-                    breakout_score=inference_res["breakout_score"],
-                    container_id=events[-1].container_id,
-                )
+                auto_policy = os.environ.get("EBPF_GNN_AUTO_MITIGATION", "1").strip().lower() not in {
+                    "0", "false", "no", "off"
+                }
+                if auto_policy:
+                    mitigation_res = self.mitigator.execute_mitigation(
+                        pod_name=pod_name,
+                        namespace=namespace,
+                        subgraph=subgraph,
+                        breakout_score=inference_res["breakout_score"],
+                        container_id=events[-1].container_id,
+                        actor_role=actor_role,
+                        actor_permissions=actor_permissions if actor_permissions is not None else [],
+                        require_authorization=True,
+                    )
+                else:
+                    policy_rec = self.mitigator.select_policy(mitre_info, inference_res["breakout_score"])
+                    mitigation_res = {
+                        "status": "PENDING_ADMIN_APPROVAL",
+                        "severity": self.mitigator._map_severity(policy_rec),
+                        "policy": policy_rec.value,
+                        "execution_mode": self.mitigator.execution_mode,
+                        "enforced_on_cluster": False,
+                        "mitigation_latency_ms": 0.0,
+                        "rollback_supported": False,
+                        "actions_taken": ["Autonomous containment disabled by policy; queued for administrator approval"],
+                    }
+
                 if mitigation_res["status"] == "MITIGATED":
                     self.mitigations_executed += 1
                     threat_class = "MITIGATED"
@@ -379,18 +407,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
     COOKIE_NAME = "ebpf_gnn_sid"
 
     def _client_ip(self) -> str:
-        return self.client_address[0] if self.client_address else "unknown"
+        peer = self.client_address[0] if self.client_address else "unknown"
+        trusted_raw = os.environ.get("EBPF_GNN_TRUSTED_PROXIES", "")
+        if trusted_raw and peer != "unknown":
+            trusted = {item.strip() for item in trusted_raw.split(",") if item.strip()}
+            if peer in trusted:
+                xff = self.headers.get("X-Forwarded-For", "")
+                if xff:
+                    candidate = xff.split(",")[0].strip()
+                    try:
+                        ipaddress.ip_address(candidate)
+                        return candidate
+                    except ValueError:
+                        pass
+        return peer
 
-    def _send_security_headers(self, is_html: bool = False):
+    def _send_security_headers(self, is_html: bool = False, csp_nonce: Optional[str] = None):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         if is_html:
+            script_nonce = f"'nonce-{csp_nonce}' " if csp_nonce else ""
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self'; "
-                "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+                f"script-src 'self' {script_nonce}https://unpkg.com; "
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' https://fonts.gstatic.com data:; "
                 "img-src 'self' data:; "
@@ -538,41 +580,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
 
         if path in {"/", "/index.html"}:
+            csp_nonce = secrets.token_urlsafe(16)
             with open(HTML_FILE, "rb") as f:
                 content = f.read()
+            content = content.replace(b"<script>", f'<script nonce="{csp_nonce}">'.encode("utf-8"), 1)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
-            self._send_security_headers(is_html=True)
+            self._send_security_headers(is_html=True, csp_nonce=csp_nonce)
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
             return
 
         if path == "/api/health":
-            ebpf_env = check_ebpf_environment(
-                bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
-                shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
-            )
-            self._send_json(200, {
+            is_authenticated = False
+            try:
+                user, _ = self._authenticate_request(verify_csrf=False)
+                is_authenticated = user is not None
+            except AuthError:
+                is_authenticated = False
+
+            health_payload: Dict[str, Any] = {
                 "status": "ok",
                 "auth_required": True,
                 "needs_initial_setup": STATE.auth.needs_initial_setup(),
-                "model_loaded": os.path.exists(CHECKPOINT_PATH),
-                "checkpoint_path": "gnn_engine/weights/ebpf_gnn_best.pt",
-                "v3_model_loaded": STATE.v3_checkpoint_info.get("loaded", False),
-                "v3_checkpoint": STATE.v3_checkpoint_info,
-                "dataset_loaded": os.path.exists(CORPUS_JSON_PATH),
-                "dataset_samples": STATE.dataset_samples,
-                "v3_dataset_samples": STATE.v3_dataset_samples,
-                "device": STATE.engine.device,
-                "threshold": STATE.engine.threshold,
-                "k8s_execution_mode": STATE.mitigator.execution_mode,
-                "auth_enabled": True,
-                "bearer_token_configured": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
-                "last_updated_utc": STATE.last_updated_utc,
-                "ebpf_environment": ebpf_env,
-            })
+            }
+            if is_authenticated:
+                ebpf_env = check_ebpf_environment(
+                    bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
+                    shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
+                )
+                health_payload.update({
+                    "model_loaded": os.path.exists(CHECKPOINT_PATH),
+                    "checkpoint_path": "gnn_engine/weights/ebpf_gnn_best.pt",
+                    "v3_model_loaded": STATE.v3_checkpoint_info.get("loaded", False),
+                    "v3_checkpoint": STATE.v3_checkpoint_info,
+                    "dataset_loaded": os.path.exists(CORPUS_JSON_PATH),
+                    "dataset_samples": STATE.dataset_samples,
+                    "v3_dataset_samples": STATE.v3_dataset_samples,
+                    "device": STATE.engine.device,
+                    "threshold": STATE.engine.threshold,
+                    "k8s_execution_mode": STATE.mitigator.execution_mode,
+                    "auth_enabled": True,
+                    "bearer_token_configured": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
+                    "last_updated_utc": STATE.last_updated_utc,
+                    "ebpf_environment": ebpf_env,
+                })
+            self._send_json(200, health_payload)
             return
 
         if path == "/api/auth/me":
@@ -680,41 +735,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             user = self._require_access("soc:simulate")
             if user is None:
                 return
-            scenario = query.get("scenario", ["nginx"])[0]
-            scenario_map = {
-                "nginx": (STATE.generator.generate_nginx_workload, "web-frontend-pod"),
-                "redis": (STATE.generator.generate_redis_workload, "redis-cache-pod"),
-                "cicd": (STATE.generator.generate_cron_build_workload, "ci-runner-pod"),
-                "dirty_pipe": (STATE.generator.generate_dirty_pipe_exploit, "vulnerable-web-pod"),
-                "runc_leak": (STATE.generator.generate_runc_breakout_exploit, "attacker-job-pod"),
-                "cgroup_esc": (STATE.generator.generate_cap_sys_admin_release_agent_exploit, "privileged-agent-pod"),
-                "docker_sock": (STATE.generator.generate_docker_sock_exploit, "monitoring-pod"),
-                "ptrace": (STATE.generator.generate_ptrace_injection_exploit, "debug-pod"),
-            }
-            if scenario not in scenario_map:
-                self._send_json(400, {"error": f"Unknown scenario '{scenario}'", "supported": list(scenario_map.keys())})
-                return
-
-            gen_fn, pod_name = scenario_map[scenario]
-            events = gen_fn()
-            payload = STATE.evaluate_events(
-                events,
-                pod_name=pod_name,
-                scenario=scenario,
-                persistent_dag=False,
-                actor_username=user["username"],
-            )
-            STATE.auth.log_security_event(
-                actor_username=user["username"],
-                actor_user_id=user["id"],
-                actor_role=user["role"],
-                action="SCENARIO_SIMULATED",
-                status="SUCCESS",
-                target=scenario,
-                ip_address=self._client_ip(),
-                details=f"score={payload['breakout_score']:.4f},class={payload['threat_classification']}",
-            )
-            self._send_json(200, payload)
+            self._send_json(405, {"error": "Method Not Allowed: use POST /api/simulate with CSRF token"})
             return
 
         if path == "/api/users":
@@ -732,7 +753,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             user = self._require_access("audit:read")
             if user is None:
                 return
-            limit = int(query.get("limit", ["120"])[0])
+            raw_limit = query.get("limit", ["120"])[0]
+            try:
+                limit = int(raw_limit)
+            except (TypeError, ValueError):
+                self._send_json(400, {"error": "limit must be an integer between 1 and 500"})
+                return
+            if limit < 1 or limit > 500:
+                self._send_json(400, {"error": "limit must be an integer between 1 and 500"})
+                return
             with STATE.lock:
                 k8s_audit = list(reversed(STATE.mitigator.audit_history[-80:]))
             self._send_json(200, {
@@ -821,6 +850,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_json(exc.status_code, {"error": exc.message})
                 return
 
+        # Rate-limit all mutating non-public POST routes before authentication to throttle Bearer guesses
+        if not STATE.check_rate_limit(client_ip):
+            self._drain_request_body()
+            self._send_json(429, {"error": "Rate limit exceeded; slow down mutating requests"})
+            return
+
         # All other POST endpoints require authenticated session + CSRF verification (unless service Bearer token)
         try:
             user, is_bearer = self._authenticate_request(verify_csrf=False)
@@ -830,11 +865,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except AuthError as exc:
             self._drain_request_body()
             self._send_json(exc.status_code, {"error": exc.message})
-            return
-
-        if not STATE.check_rate_limit(client_ip):
-            self._drain_request_body()
-            self._send_json(429, {"error": "Rate limit exceeded; slow down mutating requests"})
             return
 
         try:
@@ -956,7 +986,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
                 with STATE.lock:
                     if action == "rollback":
-                        result = STATE.mitigator.rollback_mitigation(pod_name=pod_name, namespace=namespace)
+                        result = STATE.mitigator.rollback_mitigation(
+                            pod_name=pod_name,
+                            namespace=namespace,
+                            actor_role=user["role"],
+                            actor_permissions=user.get("permissions", []),
+                            require_authorization=True,
+                        )
                     else:
                         policy_name = body.get("policy")
                         try:
@@ -978,6 +1014,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                             subgraph=None,
                             breakout_score=score,
                             policy_override=policy,
+                            actor_role=user["role"],
+                            actor_permissions=user.get("permissions", []),
+                            require_authorization=True,
                         )
                         if result.get("status") == "MITIGATED":
                             STATE.mitigations_executed += 1
@@ -994,6 +1033,48 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     details=f"policy={result.get('policy', action)},mode={result.get('execution_mode')}",
                 )
                 self._send_json(200, result)
+                return
+
+            if path == "/api/simulate":
+                STATE.auth.require_permission(user, "soc:simulate")
+                query = urllib.parse.parse_qs(parsed.query)
+                scenario = str(body.get("scenario") or query.get("scenario", ["nginx"])[0])
+                scenario_map = {
+                    "nginx": (STATE.generator.generate_nginx_workload, "web-frontend-pod"),
+                    "redis": (STATE.generator.generate_redis_workload, "redis-cache-pod"),
+                    "cicd": (STATE.generator.generate_cron_build_workload, "ci-runner-pod"),
+                    "dirty_pipe": (STATE.generator.generate_dirty_pipe_exploit, "vulnerable-web-pod"),
+                    "runc_leak": (STATE.generator.generate_runc_breakout_exploit, "attacker-job-pod"),
+                    "cgroup_esc": (STATE.generator.generate_cap_sys_admin_release_agent_exploit, "privileged-agent-pod"),
+                    "docker_sock": (STATE.generator.generate_docker_sock_exploit, "monitoring-pod"),
+                    "ptrace": (STATE.generator.generate_ptrace_injection_exploit, "debug-pod"),
+                }
+                if scenario not in scenario_map:
+                    self._send_json(400, {"error": f"Unknown scenario '{scenario}'", "supported": list(scenario_map.keys())})
+                    return
+
+                gen_fn, pod_name = scenario_map[scenario]
+                events = gen_fn()
+                payload = STATE.evaluate_events(
+                    events,
+                    pod_name=pod_name,
+                    scenario=scenario,
+                    persistent_dag=False,
+                    actor_username=user["username"],
+                    actor_role=user["role"],
+                    actor_permissions=user.get("permissions", []),
+                )
+                STATE.auth.log_security_event(
+                    actor_username=user["username"],
+                    actor_user_id=user["id"],
+                    actor_role=user["role"],
+                    action="SCENARIO_SIMULATED",
+                    status="SUCCESS",
+                    target=scenario,
+                    ip_address=client_ip,
+                    details=f"score={payload['breakout_score']:.4f},class={payload['threat_classification']}",
+                )
+                self._send_json(200, payload)
                 return
 
             if path == "/api/events":
@@ -1070,6 +1151,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     scenario="api_ingest",
                     persistent_dag=True,
                     actor_username=user["username"],
+                    actor_role=user["role"],
+                    actor_permissions=user.get("permissions", []),
                 )
                 STATE.auth.log_security_event(
                     actor_username=user["username"],

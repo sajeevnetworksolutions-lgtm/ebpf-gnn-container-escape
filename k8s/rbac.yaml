@@ -3,7 +3,11 @@ kind: ServiceAccount
 metadata:
   name: ebpf-gnn-agent
   namespace: kube-system
+automountServiceAccountToken: true
 ---
+# NOTE: ClusterRole grants pod patch/delete and NetworkPolicy management across all
+# non-protected namespaces. For single-namespace deployments, prefer a namespace-scoped
+# Role + RoleBinding (example below) to minimize containment blast radius.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -28,3 +32,17 @@ roleRef:
   kind: ClusterRole
   name: ebpf-gnn-mitigator
   apiGroup: rbac.authorization.k8s.io
+# ---
+# Least-Privilege Namespace-Scoped Alternative (recommended for single-namespace workloads):
+# apiVersion: rbac.authorization.k8s.io/v1
+# kind: Role
+# metadata:
+#   name: ebpf-gnn-mitigator-namespaced
+#   namespace: production
+# rules:
+# - apiGroups: [""]
+#   resources: ["pods"]
+#   verbs: ["get", "list", "patch"]
+# - apiGroups: ["networking.k8s.io"]
+#   resources: ["networkpolicies"]
+#   verbs: ["get", "list", "create", "patch", "delete"]
