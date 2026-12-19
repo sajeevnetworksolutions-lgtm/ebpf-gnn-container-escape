@@ -46,7 +46,9 @@ class TestDashboardAPI(unittest.TestCase):
         status, html = self._get("/")
         self.assertEqual(status, 200)
         self.assertIn("eBPF-GNN", html)
-        self.assertIn("--bg-canvas: #060a13", html)  # Enterprise dark SOC theme
+        self.assertIn("--bg-canvas: #f8fafc", html)  # Strict Light Mode verified
+        self.assertNotIn("#060a13", html)  # No dark mode theme canvas
+        self.assertIn('aria-label="eBPF-GNN Logo"', html)
         self.assertIn("System Provenance DAG", html)
         self.assertIn("API: UNREACHABLE", html)  # Explicit backend-offline handler present
         self.assertIn("dag-empty-state", html)

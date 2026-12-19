@@ -9,7 +9,7 @@
 | **GraphSAGE Model & Inference** (`gnn_engine/`) | **Independently Verified (`PASS`)** | Reproducible training (`38,529` params, `0.0` weight diff vs committed), CWD-independent `weights_only=True` load, sub-5 ms CPU latency, sanitization against NaN/unknown inputs. |
 | **Benchmark & LOAO Evaluation** (`benchmark.py`, `data/`) | **Simulation-Tested (`SIMULATED`)** | Evaluated over `800` trials (`500` attack + `300` benign) and `5` LOAO folds using deterministic synthetic telemetry (`synthetic_simulator`). |
 | **Kubernetes Containment Engine** (`daemon/k8s_mitigation.py`, `k8s/*.yaml`) | **Simulation-Tested / Live Cluster BLOCKED** | Policies, protected-namespace blocks, pod-scoped `NetworkPolicy` isolation, retries, rollback, and audit logs verified via `simulation_dry_run` and injected mocks (`test_k8s_mitigation.py`). Real `kind`/Minikube cluster not present on host. |
-| **Dark Mode REST API & SOC Dashboard** (`dashboard/`) | **Browser & API Verified (`PASS`)** | All 8 presets, Node Inspector, Edge Timeline, SVG offline DAG fallback, `POST /api/events`, `POST /api/mitigate` + rollback, MITRE filters, reload, Desktop/Tablet/Mobile (`0` overflow), and `519.2 req/sec` 16-thread stress verified (`2d77bda`). |
+| **Light Mode REST API & SOC Dashboard** (`dashboard/`) | **Browser & API Verified (`PASS`)** | All 8 presets, custom `eBPF-GNN` logo, Node Inspector, Edge Timeline, SVG offline DAG fallback, `POST /api/events`, `POST /api/mitigate` + rollback, MITRE filters, reload, Desktop/Tablet/Mobile, and `519.2 req/sec` 16-thread stress verified in Light Mode (`#f8fafc`). |
 
 ---
 

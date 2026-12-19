@@ -19,7 +19,7 @@ flowchart LR
     B -->|Ordered SysEvents| C["Stage 3: Provenance DAG<br/>(G_t = V_t, E_t, phi_V, phi_E)"]
     C -->|Causal Subgraphs| D["Stage 4: GraphSAGE GNN<br/>(Edge-Conditioned Scoring)"]
     D -->|Score >= 0.70| E["Stage 5: K8s Mitigation<br/>(MITRE Mapping & Containment)"]
-    D -->|REST API| F["Dark Mode SOC Dashboard"]
+    D -->|REST API| F["Light Mode SOC Dashboard"]
 ```
 
 1. **In-Kernel eBPF Telemetry (`ebpf/`):** CO-RE probes (`probes.bpf.c`, `probes.h`, `collector_shim.c`) capturing `sys_enter_setns`, `sys_enter_execve`, `kprobe/vfs_write`, `sys_enter_ptrace`, `sched_process_fork`, `sys_enter_socket`, and `sys_enter_mount` with capability bitmasks (`cap_effective`), cgroup IDs, namespace inodes, and per-CPU drop counters.
@@ -27,7 +27,7 @@ flowchart LR
 3. **Provenance DAG (`daemon/provenance_dag.py`):** Streaming causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with duplicate-event deduplication, missing-parent tolerance, cycle prevention, bounded backward/forward BFS slicing, and sliding-window pruning.
 4. **Edge-Conditioned GraphSAGE (`gnn_engine/`):** Inductive 3-layer GraphSAGE consuming node features ($\phi_V \in \mathbb{R}^{16}$) and edge features ($\phi_E \in \mathbb{R}^{10}$) with vectorized `scatter_reduce_` readout pooling. Trained with `BCEWithLogitsLoss` on signature-grouped leakage-free splits.
 5. **Autonomous K8s Containment (`daemon/k8s_mitigation.py`, `k8s/`):** Maps threats to MITRE ATT&CK for Containers (`T1611`, `T1610`, `T1055`, `T1068`), selects policy (`QUARANTINE_AND_EVICT`, `QUARANTINE_ISOLATE`, `ALERT_ONLY`), creates deny-all `NetworkPolicy`, evicts pods, supports rollback, and persists JSONL audit logs.
-6. **REST API & Dark Mode SOC Dashboard (`dashboard/`):** Thread-safe server (`ConcurrentSocHTTPServer`) exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate` with an interactive Dark SOC console (interactive Provenance DAG with Node Inspector & edge timestamps, 8 scenario controls, custom event ingest, policy triggers & rollback, alert filtering, and System Health diagnostics).
+6. **REST API & Light Mode SOC Dashboard (`dashboard/`):** Thread-safe server (`ConcurrentSocHTTPServer`) exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate` with an interactive Light Mode Only SOC console featuring custom `eBPF-GNN` branding/logo, interactive Provenance DAG with Node Inspector & edge timestamps, 8 scenario controls, custom event ingest, policy triggers & rollback, alert filtering, and System Health diagnostics.
 
 ---
 
@@ -70,7 +70,7 @@ python -m pytest -v
 # 4. Run 800-trial empirical benchmark + LOAO zero-day evaluation
 python main.py benchmark --trials 100
 
-# 5. Launch Dark Mode Web SOC Dashboard (http://127.0.0.1:8080/)
+# 5. Launch Light Mode Web SOC Dashboard (http://127.0.0.1:8080/)
 python -u main.py dashboard --host 127.0.0.1 --port 8080
 
 # 6. Compile & run live kernel collector (Linux >=5.8 with BTF & root/CAP_BPF)
@@ -102,7 +102,7 @@ ebpf-gnn/
 │   ├── train.py
 │   ├── inference.py
 │   └── weights/ebpf_gnn_best.pt
-├── dashboard/                  # Dark Mode Enterprise SOC UI & Threading REST API
+├── dashboard/                  # Light Mode Enterprise SOC UI & Threading REST API
 │   ├── index.html
 │   └── server.py
 ├── k8s/                        # Kubernetes DaemonSet, RBAC & Quarantine NetworkPolicy

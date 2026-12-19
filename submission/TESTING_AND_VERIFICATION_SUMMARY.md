@@ -8,7 +8,7 @@ This document consolidates the verified empirical test evidence generated across
 2. [FINAL_INDEPENDENT_AUDIT.md](../docs/FINAL_INDEPENDENT_AUDIT.md) — Bit-for-bit weight reproducibility (`max_diff = 0.0` vs committed weights at `seed=42`) and SHA-256 dataset corpus parity (`13F371288A2CE5BF4D87851BBC833230C0738474596BDB662DEB48575B651A03`).
 3. [COMPLETE_SYSTEM_TEST_REPORT.md](../docs/COMPLETE_SYSTEM_TEST_REPORT.md) — Full-stack stress test (`160` concurrent HTTP requests across `16` threads, `0` errors, `519.2 req/sec`, `+1.82 MB` RSS delta), mitigation retry/isolation policies, and API hardening verification.
 4. [DASHBOARD_FUNCTIONAL_VERIFICATION.md](../docs/DASHBOARD_FUNCTIONAL_VERIFICATION.md) — Exhaustive API negative/security cases (`400`/`401`/`413`/`429`), `uid=0` non-escape verification, and isolated fresh-clone verification (`main.py demo` outside repo CWD + `pytest -v`).
-5. [DASHBOARD_REDESIGN_REPORT.md](../docs/DASHBOARD_REDESIGN_REPORT.md) — Redesigned Dark Mode SOC verification in live Chromium across Desktop (`1440x900`), Tablet (`768x1024`), and Mobile (`375x812`), confirming all 8 buttons, DAG zoom/fit/clear & Node Inspector, MITRE/search filters, custom `/api/events`, and 4 containment policies.
+5. [DASHBOARD_REDESIGN_REPORT.md](../docs/DASHBOARD_REDESIGN_REPORT.md) — Redesigned Light Mode Only SOC + custom logo verification in live Chromium across Desktop (`1440x900`), Tablet (`768x1024`), and Mobile (`375x812`), confirming all 8 buttons, DAG zoom/fit/clear & Node Inspector, MITRE/search filters, custom `/api/events`, and 4 containment policies.
 
 ---
 
@@ -21,5 +21,5 @@ This document consolidates the verified empirical test evidence generated across
 | **Inference Latency & Throughput** | CPU single-thread streaming | Mean `1.982 ms`, P50 `1.956 ms`, **P95 `2.683 ms`**, P99 `3.392 ms`, `504.59 subgraphs/sec` | `< 5.0 ms` target met on CPU |
 | **5-Fold LOAO Generalization** | Hold out each of 5 attack families | `1.0000` Accuracy, Precision, Recall, F1, ROC-AUC across all 5 folds | Synthetic LOAO transfer; reflects clean synthetic separability |
 | **16-Thread API Stress (`test_05`)** | `160` concurrent REST requests | `0` errors, Mean `29.114 ms`, P95 `47.907 ms`, **`519.2 req/sec`**, `+1.82 MB` RSS | Live `ConcurrentSocHTTPServer` |
-| **Dark SOC Browser QA (`2d77bda`)** | Desktop `1440x900`, Tablet `768x1024`, Mobile `375x812` | `0` console errors, `0` unintended HTTP errors, `0` horizontal overflow, all 8 presets + Node Inspector + filters + 4 policies **PASS** | Verified in live Chromium; simulation badges accurately shown |
+| **Light Mode SOC Browser QA** | Desktop `1440x900`, Tablet `768x1024`, Mobile `375x812` | `0` console errors, `0` unintended HTTP errors, `0` page overflow, custom `eBPF-GNN` SVG logo (`38x38`), all 8 presets + Node Inspector + filters + 4 policies **PASS** | Verified in live Chromium; simulation badges accurately shown |
 | **Live Linux eBPF & Live K8s Cluster** | `probes.bpf.c` kernel ringbuf & live cluster | **BLOCKED on Windows 11 host** | Requires Ubuntu/Linux `>= 5.8` BTF + `kind`/Minikube |

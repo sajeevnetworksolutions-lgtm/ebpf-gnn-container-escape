@@ -133,7 +133,7 @@ HTTP responses measure end-to-end event generation + DAG insertion + GNN inferen
 
 ---
 
-## Category F: Kubernetes Mitigation, API Security & Dark SOC Engineering (Q36–Q52)
+## Category F: Kubernetes Mitigation, API Security & Light Mode SOC Engineering (Q36–Q52)
 
 **Q36. How does `K8sMitigationController` choose containment policies (`ALERT_ONLY`, `QUARANTINE_ISOLATE`, `QUARANTINE_AND_EVICT`)?**  
 Scores `< 0.70` take no containment (`SECURE`/`SUSPICIOUS`); `[0.70, 0.75)` triggers `ALERT_ONLY`; `[0.75, 0.90)` triggers `QUARANTINE_ISOLATE`; `score >= 0.90` or `T1611`/`T1068` triggers `QUARANTINE_AND_EVICT` (`CRITICAL`).
@@ -168,7 +168,7 @@ Previously `format_graph()` returned only `{id, label, type, is_host_ns}`. Addin
 **Q46. Why should offline `Val F1: 100.0%` NOT appear as a live continuously updating runtime metric?**  
 Offline checkpoint F1 comes from static validation weights (`ebpf_gnn_best.pt`, `361` validation graphs) and never changes during live monitoring. Mixing static validation metrics with live counters confuses operators; moving it to **Offline Val Benchmark (Offline Static)** inside System Health keeps the 6 top KPIs strictly runtime-accurate (**Collector Status**, **GNN Latency**, **Threat Status**, **Active Alerts**, **Detected Attack Events**, **Mitigation Status**).
 
-**Q47. How does the Dark SOC UI distinguish `SECURE`, `SUSPICIOUS`, `ESCAPED`, and `MITIGATED`?**  
+**Q47. How does the Light Mode SOC UI distinguish `SECURE`, `SUSPICIOUS`, `ESCAPED`, and `MITIGATED`?**  
 Scores `< 0.45` classify `SECURE` (emerald); `[0.45, 0.70)` classify `SUSPICIOUS` (amber, elevated risk below threshold without containment); `>= 0.70` when containment is logged-only or blocked becomes `ESCAPED` (crimson); `>= 0.70` with successful dry-run isolation/eviction becomes `MITIGATED` (purple + neutralized breakout summary).
 
 **Q48. How does the dashboard behave if the backend server stops or is unreachable?**  
@@ -177,11 +177,11 @@ Never fabricating health, `refreshHealthAndMetrics()` catches network failures, 
 **Q49. How do you prevent race conditions or duplicate requests when a user rapidly clicks scenario buttons?**  
 `isScenarioRunning` locks all 8 scenario buttons (`disabled = true`) and displays `#dag-loading-state` (`Running GraphSAGE Inference & Building DAG...`) until the active fetch settles in `finally`.
 
-**Q50. How did you keep the Dark SOC dashboard responsive across Desktop (`1440x900`), Tablet (`768x1024`), and Mobile (`375x812`) without external CSS frameworks?**  
+**Q50. How did you keep the Light Mode SOC dashboard responsive across Desktop (`1440x900`), Tablet (`768x1024`), and Mobile (`375x812`) without external CSS frameworks?**  
 We implemented clean CSS Grid breakpoints (`1 -> 2 -> 3 -> 6` KPI columns, `1 -> 2` ops/workspace grids, `7` health tiles -> `2/4/7`) plus internal `.table-wrap { overflow-x: auto }` around wide audit tables, verified in live Chromium with **`0` horizontal page overflow** across all three viewports.
 
 **Q51. If an examiner asks whether this system is ready for production Kubernetes clusters today, what is your exact answer?**  
 **No — it is verified as an M.Tech academic defense and research prototype.** Production deployment requires compiling/profiling `probes.bpf.c` on a live Linux `>= 5.8` BTF node, testing real `kind`/cluster pod eviction, adding `bpf_d_path()` full-path tracking, vendoring Vis.js locally, and retraining with noisy privileged production workloads.
 
 **Q52. Summarize the core engineering & scientific achievement of `eBPF-GNN` at commit `2d77bda`.**  
-An independently verified, zero-leakage M.Tech framework unifying CO-RE `224`B Linux kernel telemetry design, streaming causal DAG slicing, `38,529`-param Edge-Conditioned GraphSAGE (`P95 = 2.683 ms`, `1.0000` synthetic LOAO F1), MITRE-driven Kubernetes policy containment, hardened REST APIs (`519.2 req/sec`), `41/41` passing automated tests, and a Chromium-verified dark SOC interface.
+An independently verified, zero-leakage M.Tech framework unifying CO-RE `224`B Linux kernel telemetry design, streaming causal DAG slicing, `38,529`-param Edge-Conditioned GraphSAGE (`P95 = 2.683 ms`, `1.0000` synthetic LOAO F1), MITRE-driven Kubernetes policy containment, hardened REST APIs (`519.2 req/sec`), `41/41` passing automated tests, and a Chromium-verified Light Mode SOC interface with custom `eBPF-GNN` branding.

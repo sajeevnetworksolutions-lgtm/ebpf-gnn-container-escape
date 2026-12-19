@@ -1,6 +1,6 @@
 # System Architecture & Dataflow Diagrams — `eBPF-GNN` (`2d77bda`)
 
-## 1. End-to-End 5-Stage Detection, Mitigation & Dark SOC Pipeline
+## 1. End-to-End 5-Stage Detection, Mitigation & Light Mode SOC Pipeline
 
 ```mermaid
 flowchart LR
@@ -27,10 +27,10 @@ flowchart LR
         G1 --> G2 --> G3
     end
 
-    subgraph Response["Mitigation & Dark SOC Control Plane"]
+    subgraph Response["Mitigation & Light Mode SOC Control Plane"]
         R1["MITRE Classifier: T1068, T1611, T1610, T1055"]
         R2["K8sMitigationController<br/>(simulation_dry_run / injected K8s API)"]
-        R3["ConcurrentSocHTTPServer & Dark SOC UI (#060a13)<br/>6 KPIs + Vis.js/SVG DAG Inspector + Policy Controls"]
+        R3["ConcurrentSocHTTPServer & Light Mode SOC UI (#f8fafc)<br/>eBPF-GNN Logo + 6 KPIs + Vis.js/SVG DAG Inspector + Policy Controls"]
         R1 --> R2
         G3 -->|"Score >= 0.70"| R1
         G3 -->|"Rich Graph JSON"| R3
@@ -108,5 +108,5 @@ stateDiagram-v2
 flowchart LR
     B["Browser / Client<br/>127.0.0.1 Default<br/>Offline API: UNREACHABLE Guard"] -->|"<= 1 MiB Body (413)<br/>Sliding-Window Rate Limit (429)<br/>Optional Bearer Token (401)"| API["ConcurrentSocHTTPServer<br/>(backlog=128, _drain_request_body)"]
     API -->|"RFC1123 pod/ns (400)<br/>container_id hex regex<br/>Rejects ebpf_kernel spoof"| GNN["BreakoutInferenceEngine<br/>(weights_only=True,<br/>REPO_ROOT checkpoint)"]
-    GNN -->|"Rich Node/Edge JSON +<br/>Runtime vs Static Metrics"| UI["Dark SOC Console<br/>(Vis.js + SVG Fallback)"]
+    GNN -->|"Rich Node/Edge JSON +<br/>Runtime vs Static Metrics"| UI["Light Mode SOC Console<br/>(Vis.js + SVG Fallback)"]
 ```

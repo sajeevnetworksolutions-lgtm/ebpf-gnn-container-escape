@@ -8,10 +8,10 @@
 
 ## 1. Visual & Architectural Redesign Summary
 
-Transformed [dashboard/index.html](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/dashboard/index.html) and enriched [dashboard/server.py](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/dashboard/server.py) into an enterprise **Dark Mode Security Operations Center (SOC)** console:
+Transformed [dashboard/index.html](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/dashboard/index.html) and enriched [dashboard/server.py](file:///C:/Users/91990/.gemini/antigravity/scratch/ebpf-gnn/dashboard/server.py) into an enterprise **Light Mode Only Security Operations Center (SOC)** console with custom `eBPF-GNN` branding:
 
-1. **Deep Navy/Charcoal Security Palette & Custom Controls:**
-   - Replaced the generic light template and Tailwind/Lucide external icon dependency with custom CSS (`#060a13` canvas, `#0b1120` cards, `#111a2e` surfaces), hairline cyan borders, custom dark selects/inputs/checkboxes, crisp inline SVG emblem/alerts, and semantic cyan/blue/purple/amber/crimson indicators.
+1. **Crisp Light Mode Security Palette, Custom Logo & Controls:**
+   - Designed an enterprise Light Mode Only interface (`--bg-canvas: #f8fafc` canvas, `#ffffff` cards, `#f1f5f9` elevated surfaces, no dark mode) paired with a custom vector `eBPF-GNN` shield + eBPF halo + provenance-graph logo ([ebpf_gnn_logo.svg](assets/ebpf_gnn_logo.svg) + inline SVG favicon), hairline slate borders, custom light selects/inputs/checkboxes, and semantic blue/purple/amber/emerald/crimson indicators.
 2. **Enterprise SOC Header & 6 Runtime KPI Cards:**
    - Header displays `eBPF-GNN`, live `HEALTH: OK (GNN)` / `API: UNREACHABLE`, `SOURCE: synthetic_simulator` (or `api_ingest`), `COLLECTOR: SIMULATOR (Windows)`, `K8s: simulation_dry_run`, and `UPDATED` UTC timestamp.
    - Six runtime KPI cards display **Collector Status**, **GNN Inference Latency**, **Threat Status** (`SECURE` / `SUSPICIOUS` / `ESCAPED` / `MITIGATED`), **Active Alerts**, **Detected Attack Events**, and **Mitigation Status**, separating runtime stats from **Offline Static Validation F1 (`100.0%`)** in the System Health strip.
@@ -29,7 +29,7 @@ Transformed [dashboard/index.html](file:///C:/Users/91990/.gemini/antigravity/sc
 | :--- | :--- | :--- |
 | **Rich Graph & Edge Metadata** (`server.py`) | Extended `format_graph()` with `pid`, `ppid`, `uid`, `gid`, `capabilities`, `cap_effective_hex`, `mnt_ns_id`, `path`, `comm`, plus edge `timestamp_iso` & `events_summary`. | Node Inspector & Causal Edge Timeline verified in Chromium; asserted in `test_dashboard_api.py`. |
 | **Runtime vs. Static Metrics Separation** (`server.py`) | Added `mitigations_executed`, `last_threat_classification`, `last_mitigation_status`, `last_updated_utc`, `recent_latencies_ms`, and `dataset_samples` across `/api/health` and `/api/metrics`. | System Health section renders live API state & latency bar trace dynamically. |
-| **Broken LaTeX & Blank DAG Canvas** (`index.html`) | Removed `$G_t$` math text, enforced auto-stabilization + `network.fit()` on every scenario update, added loading/empty/error states and SVG fallback. | Canvas rendered `661.26 x 408.40 px` cleanly across all 8 scenarios & transitions. |
+| **Light Mode Canvas & SVG Logo** (`index.html`, `tests/test_dashboard_api.py`) | Enforced pure Light Mode (`#f8fafc` / `#ffffff`, no dark mode), removed broken `$G_t$` math text, embedded custom vector shield+DAG logo & favicon, auto-centered `network.fit()`, and added SVG fallback. | Verified in Chromium: `38x38` `.brand-logo svg`, light `.dag-stage` & `.audit-terminal`, and `41/41` pytest assertions passing. |
 | **Request-In-Flight Protection** (`index.html`) | Locked scenario buttons (`isScenarioRunning`) during fetch to prevent duplicate rapid submissions. | Rapid transitions (`dirty_pipe -> nginx -> clear -> runc_leak`) succeeded cleanly. |
 | **Explicit Offline Error Diagnostics** (`index.html`) | Catch blocks update `#badge-health` to `API: UNREACHABLE`, `#sys-api-status` to `UNREACHABLE`, and surface `#error-banner` cleanly without faking health. | Verified via error handling paths (`BAD_POD!` -> `HTTP 400` in `#error-banner`). |
 
@@ -61,9 +61,9 @@ Transformed [dashboard/index.html](file:///C:/Users/91990/.gemini/antigravity/sc
 - **Containment Policies (`POST /api/mitigate` on `containment-pod`):** `QUARANTINE_ISOLATE`, `QUARANTINE_AND_EVICT`, `ALERT_ONLY`, and `ROLLBACK` all returned HTTP `200` in `[simulation_dry_run]` mode with accurate `#mitigation-result-box` feedback and audit logging.
 - **Reload & Responsive Overflow:** Page reload retained `ONLINE (HTTP 200)` and all `3` persisted alert rows. Tablet (`752.8px <= 768px`) and Mobile (`360px <= 375px`) had **`0` page-level horizontal overflow** while wide alert tables scrolled cleanly inside their card containers.
 
-| Redesigned Dark SOC — Desktop (`1440x900`) | Redesigned Dark SOC — Mobile (`375x812`) |
+| Redesigned Light Mode SOC — Desktop (`1440x900`) | Redesigned Light Mode SOC — Mobile (`375x812`) |
 | :---: | :---: |
-| ![Desktop Dark SOC](assets/soc_dashboard_desktop.png) | ![Mobile Dark SOC](assets/soc_dashboard_mobile.png) |
+| ![Desktop Light SOC](assets/soc_dashboard_desktop.png) | ![Mobile Light SOC](assets/soc_dashboard_mobile.png) |
 
 ---
 

@@ -28,7 +28,7 @@ python -m pytest -v
 # 4. Run CLI synthetic container escape & dry-run containment demo (CWD-independent)
 python -u main.py demo
 
-# 5. Launch the Dark Mode SOC Dashboard & REST API (http://127.0.0.1:8080/)
+# 5. Launch the Light Mode SOC Dashboard & REST API (http://127.0.0.1:8080/)
 python -u main.py dashboard --host 127.0.0.1 --port 8080
 ```
 
@@ -90,5 +90,5 @@ kubectl apply -f k8s/rbac.yaml -f k8s/quarantine-networkpolicy.yaml -f k8s/daemo
 | **`HTTP 401 Unauthorized` on `POST /api/events` or `/api/mitigate`** | `EBPF_GNN_API_TOKEN` is set in environment without sending `Authorization: Bearer <token>`. | Supply the configured Bearer header or unset `EBPF_GNN_API_TOKEN` for local single-user demos. |
 | **`HTTP 429 Rate limit exceeded`** | Rapid automated bursts exceeded `EBPF_GNN_RATE_LIMIT` within the `10s` sliding window. | Wait `10` seconds or raise `EBPF_GNN_RATE_LIMIT` before load testing. |
 | **`HTTP 413 Payload Too Large`** | `POST` body exceeded `1 MiB` (`1,048,576` bytes) or batch exceeded `500` events. | Split large telemetry streams into batches of `<= 500` events. |
-| **Vis.js CDN unreachable in offline room** | No internet access in exam hall to load `unpkg.com/vis-network`. | The Dark SOC dashboard automatically activates its **built-in SVG fallback renderer** (`#svg-fallback`), retaining full node inspection & color legends offline. |
+| **Vis.js CDN unreachable in offline room** | No internet access in exam hall to load `unpkg.com/vis-network`. | The Light Mode SOC dashboard automatically activates its **built-in SVG fallback renderer** (`#svg-fallback`), retaining full node inspection & color legends offline. |
 | **Running scripts from another working directory fails?** | Already fixed in `2d77bda` (`resolve_checkpoint_path()` anchors relative to `REPO_ROOT`). | Ensure commit `c3c4bf4` / `2d77bda` or newer is checked out. |

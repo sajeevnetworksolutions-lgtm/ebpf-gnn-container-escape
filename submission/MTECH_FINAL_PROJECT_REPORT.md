@@ -26,9 +26,9 @@
 
 Multi-tenant Kubernetes clusters rely on a shared Linux host kernel segmented via namespaces, control groups (`cgroups`), and effective capability bitmasks (`cap_effective`). Container escape and privilege escalation exploits—including page-cache overwrite (`CVE-2022-0847`, Dirty Pipe), leaked file descriptor traversal (`CVE-2024-21626`, `runc`), `CAP_SYS_ADMIN` `release_agent` abuse, mounted daemon socket abuse (`/var/run/docker.sock`), and cross-boundary `ptrace` injection (`T1055`)—violate container boundaries within milliseconds. Traditional rule-based user-space intrusion detection agents (`auditd`/Falco heuristics) introduce `15%–25%` runtime CPU overhead and struggle to correlate multi-stage causal attack lineages.
 
-This report documents the end-to-end engineering, research alignment, and verification of **`eBPF-GNN`**, an intrusion detection and autonomous response prototype combining CO-RE (Compile Once – Run Everywhere) eBPF Linux kernel probes, a streaming System Provenance Directed Acyclic Graph (`ProvenanceDAG`), an inductive 3-layer Edge-Conditioned **GraphSAGE** anomaly detector (`38,529` trainable parameters), MITRE ATT&CK for Containers threat mapping (`T1068`, `T1611`, `T1610`, `T1055`), a policy-driven Kubernetes mitigation controller, and a dark-theme Security Operations Center (SOC) dashboard (`#060a13`).
+This report documents the end-to-end engineering, research alignment, and verification of **`eBPF-GNN`**, an intrusion detection and autonomous response prototype combining CO-RE (Compile Once – Run Everywhere) eBPF Linux kernel probes, a streaming System Provenance Directed Acyclic Graph (`ProvenanceDAG`), an inductive 3-layer Edge-Conditioned **GraphSAGE** anomaly detector (`38,529` trainable parameters), MITRE ATT&CK for Containers threat mapping (`T1068`, `T1611`, `T1610`, `T1055`), a policy-driven Kubernetes mitigation controller, and an enterprise Light-Mode-Only Security Operations Center (SOC) dashboard (`#f8fafc` canvas) with custom `eBPF-GNN` shield branding.
 
-Because the development workstation executes on Windows 11 without an active Linux kernel BTF runtime (`WSL2` unavailable) or live Kubernetes cluster, live kernel ring-buffer attachment and live Kubernetes API mutations are explicitly classified as **blocked by environment / simulation dry-run**. Meanwhile, all software pipelines, mathematical formulation, deterministic datasets, PyTorch inference, REST endpoints, 16-thread stress stability, and dark-mode Chromium dashboard workflows have been directly executed and verified. Across `800` deterministic synthetic evaluation trials (`seed=2026`) and 5-fold Leave-One-Attack-Out (LOAO) cross-family generalization experiments, the trained GraphSAGE model records `100.00%` synthetic classification accuracy, `0.00%` synthetic benign false alarm rate, single-threaded CPU inference latency of `1.982 ms` mean (`P95 = 2.683 ms`, `< 5.0 ms` target), `504.59 subgraphs/sec` throughput, `519.2 req/sec` concurrent API throughput with `0` errors across `16` threads, and **`41/41` passing automated tests**.
+Because the development workstation executes on Windows 11 without an active Linux kernel BTF runtime (`WSL2` unavailable) or live Kubernetes cluster, live kernel ring-buffer attachment and live Kubernetes API mutations are explicitly classified as **blocked by environment / simulation dry-run**. Meanwhile, all software pipelines, mathematical formulation, deterministic datasets, PyTorch inference, REST endpoints, 16-thread stress stability, and Light Mode Chromium dashboard workflows have been directly executed and verified. Across `800` deterministic synthetic evaluation trials (`seed=2026`) and 5-fold Leave-One-Attack-Out (LOAO) cross-family generalization experiments, the trained GraphSAGE model records `100.00%` synthetic classification accuracy, `0.00%` synthetic benign false alarm rate, single-threaded CPU inference latency of `1.982 ms` mean (`P95 = 2.683 ms`, `< 5.0 ms` target), `504.59 subgraphs/sec` throughput, `519.2 req/sec` concurrent API throughput with `0` errors across `16` threads, and **`41/41` passing automated tests**.
 
 ---
 
@@ -46,7 +46,7 @@ Grounded in [RESEARCH_BASELINE.md](../docs/RESEARCH_BASELINE.md) (primary specif
 2. **Streaming Provenance DAG:** Construct dynamic causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with deduplication, cycle prevention, bounded slicing, and `15s` sliding-window pruning (`daemon/provenance_dag.py`).
 3. **GraphSAGE Anomaly Model:** Implement an inductive Edge-Conditioned GraphSAGE detector (`gnn_engine/model.py`) over node features ($\phi_V \in \mathbb{R}^{16}$) and edge features ($\phi_E \in \mathbb{R}^{10}$) with signature-grouped leakage-free training (`gnn_engine/train.py`).
 4. **MITRE ATT&CK Mapping & Mitigation:** Classify anomalous graphs to `T1068`, `T1611`, `T1610`, `T1055`, execute policy-selected containment (`QUARANTINE_ISOLATE`, `QUARANTINE_AND_EVICT`, `ALERT_ONLY`, `ROLLBACK`), and persist JSONL audit trails (`daemon/k8s_mitigation.py`, `k8s/`).
-5. **Enterprise SOC Dashboard & Evaluation:** Provide a hardened dark-mode SOC web console (`dashboard/server.py`, `dashboard/index.html`) alongside an 800-trial statistical benchmark and 5-fold LOAO suite (`benchmark.py`).
+5. **Enterprise SOC Dashboard & Evaluation:** Provide a hardened Light-Mode-Only SOC web console (`dashboard/server.py`, `dashboard/index.html`) alongside an 800-trial statistical benchmark and 5-fold LOAO suite (`benchmark.py`).
 
 ---
 
@@ -76,7 +76,7 @@ flowchart LR
     B -->|Ordered SysEvents| C["Stage 3: Provenance DAG<br/>(15s Window + Dedup + BFS Slice)"]
     C -->|Causal Subgraph| D["Stage 4: Edge-Conditioned GraphSAGE<br/>(38,529 Params · Threshold 0.70)"]
     D -->|Breakout Score| E["Stage 5: MITRE + K8s Mitigation<br/>(Dry-Run / Mock API + Audit Log)"]
-    D -->|JSON REST API| F["Dark Mode Enterprise SOC Dashboard<br/>(http://127.0.0.1:8080/)"]
+    D -->|JSON REST API| F["Light Mode Enterprise SOC Dashboard<br/>(http://127.0.0.1:8080/)"]
 ```
 
 ### 3.2 Mathematical Methodology
@@ -110,10 +110,10 @@ flowchart LR
 
 ---
 
-## Chapter 6: Dark SOC Dashboard & API Implementation
+## Chapter 6: Light Mode SOC Dashboard & API Implementation
 
-Redesigned in commit `2d77bdace65a593015d150ac8c1257e7c24d0c0a` ([dashboard/index.html](../dashboard/index.html), [dashboard/server.py](../dashboard/server.py)):
-- **Visual Interface:** Deep navy/charcoal enterprise palette (`#060a13`, `#0b1120`, `#111a2e`), inline crisp SVGs, 6 runtime KPI cards, honest `SIMULATOR (Windows)` & `K8s: simulation_dry_run` badges, and clean separation of runtime counts from offline checkpoint F1 (`100.0% · Offline Static`).
+Redesigned in pure **Light Mode Only** with custom `eBPF-GNN` branding ([dashboard/index.html](../dashboard/index.html), [dashboard/server.py](../dashboard/server.py)):
+- **Visual Interface:** Bright enterprise Light Mode palette (`#f8fafc` canvas, `#ffffff` cards, `#f1f5f9` elevated surfaces, zero dark mode), custom vector shield+provenance-graph logo ([ebpf_gnn_logo.svg](../docs/assets/ebpf_gnn_logo.svg)) and inline SVG favicon, 6 runtime KPI cards, honest `SIMULATOR (Windows)` & `K8s: simulation_dry_run` badges, and clean separation of runtime counts from offline checkpoint F1 (`100.0% · Offline Static`).
 - **Interactive Provenance DAG:** Clean heading (`System Provenance DAG`), auto-stabilized centered Vis.js `<canvas>` (`network.fit()`), interactive SVG fallback, `+`/`-`/`Fit`/`Clear` toolbar, Empty/Loading/Error overlays, **Selected Node Inspector** (`PID`, `PPID`, `UID`, `capabilities`, `mnt_ns_id`), and **Causal Edge & Event Relationships** UTC timeline.
 - **Threat Monitoring & Operations:** Visual distinction for **`SECURE`**, **`SUSPICIOUS`**, **`ESCAPED`**, and **`MITIGATED`**; alert filtering by MITRE technique/search string; 8 categorized scenario triggers with in-flight duplicate lock; full Custom Event Ingestion form (`POST /api/events`); 4 dry-run policy actions (`QUARANTINE_ISOLATE`, `QUARANTINE_AND_EVICT`, `ALERT_ONLY`, `ROLLBACK`); and System Health diagnostics with offline `API: UNREACHABLE` detection.
 
@@ -132,9 +132,9 @@ From [benchmark_report.json](../logs/benchmark_report.json) (`python -u main.py 
 - **16-Thread API Stress ([functional_test_results.json](../logs/functional_test_results.json)):** `200`-subgraph stream (`0.769 ms` mean / `0.930 ms` P95), `500`-event batch (`31.674 ms`), `160` concurrent HTTP requests across `16` threads with `0` errors (`519.2 req/sec`, `+1.82 MB` RSS delta).
 - **Real Chromium Browser QA ([DASHBOARD_REDESIGN_REPORT.md](../docs/DASHBOARD_REDESIGN_REPORT.md)):** `0` console errors, `0` unintended HTTP errors, all 8 preset buttons, benign<->attack transitions, DAG zoom/fit/clear, alert filters, custom `POST /api/events` (valid/attack/`BAD_POD!`), all 4 `POST /api/mitigate` policies, reload persistence, Tablet (`768x1024`, `0` overflow), and Mobile (`375x812`, `0` overflow).
 
-| Redesigned Dark SOC — Desktop (`1440x900`) | Redesigned Dark SOC — Mobile (`375x812`) |
+| Redesigned Light Mode SOC — Desktop (`1440x900`) | Redesigned Light Mode SOC — Mobile (`375x812`) |
 | :---: | :---: |
-| ![Desktop Dark SOC](../docs/assets/soc_dashboard_desktop.png) | ![Mobile Dark SOC](../docs/assets/soc_dashboard_mobile.png) |
+| ![Desktop Light SOC](../docs/assets/soc_dashboard_desktop.png) | ![Mobile Light SOC](../docs/assets/soc_dashboard_mobile.png) |
 
 ---
 
@@ -156,7 +156,7 @@ From [benchmark_report.json](../logs/benchmark_report.json) (`python -u main.py 
 
 ## Chapter 10: Conclusion
 
-`eBPF-GNN` meets its M.Tech research objectives as an independently tested, leakage-free, reproducible container security prototype featuring CO-RE eBPF ABI engineering, bounded causal DAG slicing, `38,529`-parameter Edge-Conditioned GraphSAGE scoring (`P95 = 2.683 ms`), MITRE-aligned mitigation controls, hardened APIs (`519.2 req/sec` under 16-thread load), `41/41` passing automated tests, and a browser-verified Dark SOC dashboard. Explicitly scoped around Windows simulation/dry-run boundaries, the repository is ready for final academic submission and live defense demonstration.
+`eBPF-GNN` meets its M.Tech research objectives as an independently tested, leakage-free, reproducible container security prototype featuring CO-RE eBPF ABI engineering, bounded causal DAG slicing, `38,529`-parameter Edge-Conditioned GraphSAGE scoring (`P95 = 2.683 ms`), MITRE-aligned mitigation controls, hardened APIs (`519.2 req/sec` under 16-thread load), `41/41` passing automated tests, and a browser-verified Light Mode SOC dashboard. Explicitly scoped around Windows simulation/dry-run boundaries, the repository is ready for final academic submission and live defense demonstration.
 
 ---
 
