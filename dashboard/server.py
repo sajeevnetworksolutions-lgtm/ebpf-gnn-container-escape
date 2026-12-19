@@ -1,22 +1,29 @@
 """
-eBPF-GNN: Web Security Operations Center (SOC) Server & REST API
+eBPF-GNN: Enterprise Security Operations Center (SOC) Server & REST API
 Serves real-time interactive provenance graph visualization, live event ingestion,
-threat classification, autonomous Kubernetes mitigation, and telemetry metrics.
+threat classification, autonomous Kubernetes mitigation, telemetry metrics,
+and full enterprise RBAC authentication.
 
 Security controls:
 - Binds to loopback (127.0.0.1) by default
+- Fail-closed session + Argon2id RBAC authentication (4 roles: super_admin,
+  security_admin, security_analyst, viewer) backed by SQLite
+- HttpOnly, SameSite=Strict session cookies (storing only HMAC hashes server-side)
+- Double-submit X-CSRF-Token verification on cookie-authenticated mutations
+- Per-IP login rate limiting & progressive account brute-force lockout
 - Enforces 1 MiB request payload limit (413 Payload Too Large)
 - Enforces RFC 1123 validation on pod_name/namespace, hex validation on container_id,
   and max event batch size (500)
 - Per-client sliding-window rate limiter on mutating POST endpoints (429 Too Many Requests)
-- Supports Bearer token authentication (EBPF_GNN_API_TOKEN) on mutating endpoints
+- Optional Bearer token authentication (EBPF_GNN_API_TOKEN) for headless service clients
 - Loads PyTorch checkpoints safely with weights_only=True
-- Attaches security response headers (nosniff, DENY framing, no-referrer)
+- Attaches strict security response headers (CSP, nosniff, DENY framing, no-referrer)
 """
 
 from collections import deque
 from datetime import datetime, timezone
 import hmac
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -24,7 +31,7 @@ import re
 import threading
 import time
 import urllib.parse
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any, Deque, Dict, List, Optional, Tuple
 import numpy as np
 import torch
 
@@ -33,6 +40,7 @@ from daemon.events import EventType, SysEvent
 from daemon.k8s_mitigation import K8sMitigationController, MitigationPolicy
 from daemon.provenance_dag import EntityType, ProvenanceDAG
 from daemon.telemetry_generator import TelemetryGenerator
+from dashboard.auth import AuthError, AuthManager, ROLE_LABELS, VALID_ROLES
 from gnn_engine.inference import BreakoutInferenceEngine
 
 
@@ -42,12 +50,15 @@ MAX_BODY_BYTES = 1_048_576  # 1 MiB
 MAX_EVENTS_PER_BATCH = 500
 K8S_NAME_RE = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
 CONTAINER_ID_RE = re.compile(r"^[0-9a-f]{12,64}$")
+INCIDENT_STATUSES = ("NEW", "INVESTIGATING", "CONTAINED", "RESOLVED", "FALSE_POSITIVE")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 HTML_FILE = os.path.join(BASE_DIR, "index.html")
 CHECKPOINT_PATH = os.path.join(ROOT_DIR, "gnn_engine", "weights", "ebpf_gnn_best.pt")
+V3_CHECKPOINT_PATH = os.path.join(ROOT_DIR, "gnn_engine", "weights", "ebpf_gnn_v3_causal.pt")
 CORPUS_JSON_PATH = os.path.join(ROOT_DIR, "data", "provenance_corpus.json")
+V3_CORPUS_JSON_PATH = os.path.join(ROOT_DIR, "data", "provenance_corpus_v3_challenge.json")
 
 
 def is_valid_k8s_name(value: Any) -> bool:
@@ -63,9 +74,14 @@ class PayloadTooLargeError(ValueError):
 
 
 class SocRuntimeState:
-    """Thread-safe shared state for the SOC REST API and dashboard."""
+    """Thread-safe shared state for the SOC REST API, RBAC store, and dashboard."""
 
-    def __init__(self, dry_run_mitigation: bool = False):
+    def __init__(
+        self,
+        dry_run_mitigation: bool = False,
+        auth_db_path: Optional[str] = None,
+        session_ttl_seconds: Optional[int] = None,
+    ):
         self.lock = threading.Lock()
         self.engine = BreakoutInferenceEngine(checkpoint_path=CHECKPOINT_PATH, threshold=0.70)
         self.mitigator = K8sMitigationController(
@@ -75,6 +91,7 @@ class SocRuntimeState:
         )
         self.generator = TelemetryGenerator()
         self.live_dag = ProvenanceDAG()
+        self.auth = AuthManager(db_path=auth_db_path, session_ttl_seconds=session_ttl_seconds)
         self.alerts: List[Dict[str, Any]] = []
         self.latencies_ms: List[float] = []
         self.total_simulations = 0
@@ -84,25 +101,52 @@ class SocRuntimeState:
         self.last_threat_classification = "SECURE"
         self.last_mitigation_status = "STANDBY"
         self.last_updated_utc = datetime.now(timezone.utc).isoformat()
-        self.checkpoint_metrics = self._load_checkpoint_metrics()
-        self.dataset_samples = self._load_dataset_sample_count()
+        self.checkpoint_metrics = self._load_checkpoint_metrics(CHECKPOINT_PATH)
+        self.v3_checkpoint_info = self._load_v3_checkpoint_info()
+        self.dataset_samples = self._load_dataset_sample_count(CORPUS_JSON_PATH)
+        self.v3_dataset_samples = self._load_dataset_sample_count(V3_CORPUS_JSON_PATH)
         self.rate_limit_window_s = 10.0
         self.rate_limit_max_requests = int(os.environ.get("EBPF_GNN_RATE_LIMIT", "1000"))
         self._rate_buckets: Dict[str, Deque[float]] = {}
 
-    def _load_checkpoint_metrics(self) -> Dict[str, Any]:
-        if os.path.exists(CHECKPOINT_PATH):
+    def configure_auth(
+        self,
+        auth_db_path: Optional[str] = None,
+        session_ttl_seconds: Optional[int] = None,
+    ) -> None:
+        self.auth = AuthManager(db_path=auth_db_path, session_ttl_seconds=session_ttl_seconds)
+
+    def _load_checkpoint_metrics(self, path: str) -> Dict[str, Any]:
+        if os.path.exists(path):
             try:
-                ckpt = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=True)
+                ckpt = torch.load(path, map_location="cpu", weights_only=True)
                 return ckpt.get("metrics", {})
             except Exception:
                 return {}
         return {}
 
-    def _load_dataset_sample_count(self) -> int:
-        if os.path.exists(CORPUS_JSON_PATH):
+    def _load_v3_checkpoint_info(self) -> Dict[str, Any]:
+        if os.path.exists(V3_CHECKPOINT_PATH):
             try:
-                with open(CORPUS_JSON_PATH, "r", encoding="utf-8") as f:
+                ckpt = torch.load(V3_CHECKPOINT_PATH, map_location="cpu", weights_only=True)
+                return {
+                    "loaded": True,
+                    "path": "gnn_engine/weights/ebpf_gnn_v3_causal.pt",
+                    "version": ckpt.get("version", "v3.0-causal-bidirectional"),
+                    "node_in_dim": ckpt.get("node_in_dim", 16),
+                    "edge_in_dim": ckpt.get("edge_in_dim", 14),
+                    "bidirectional": bool(ckpt.get("bidirectional", True)),
+                    "threshold": ckpt.get("threshold", 0.50),
+                    "test_metrics": ckpt.get("test_metrics", {}),
+                }
+            except Exception:
+                return {"loaded": False}
+        return {"loaded": False}
+
+    def _load_dataset_sample_count(self, path: str) -> int:
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
                     return int(json.load(f).get("total_samples", 0))
             except Exception:
                 return 0
@@ -214,6 +258,7 @@ class SocRuntimeState:
         namespace: str = "production",
         scenario: str = "live_stream",
         persistent_dag: bool = False,
+        actor_username: str = "system",
     ) -> Dict[str, Any]:
         with self.lock:
             dag = self.live_dag if persistent_dag else ProvenanceDAG()
@@ -270,6 +315,10 @@ class SocRuntimeState:
                     "execution_mode": mitigation_res["execution_mode"],
                     "mitigation_latency_ms": mitigation_res["mitigation_latency_ms"],
                     "rollback_supported": mitigation_res["rollback_supported"],
+                    "investigation_status": "CONTAINED" if mitigation_res["status"] == "MITIGATED" else "NEW",
+                    "analyst_notes": "",
+                    "assigned_to": actor_username,
+                    "high_risk_entities": inference_res["high_risk_entities"],
                 }
                 self.alerts.append(alert_entry)
                 if len(self.alerts) > 200:
@@ -327,33 +376,133 @@ STATE = SocRuntimeState()
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
-    def _send_security_headers(self):
+    COOKIE_NAME = "ebpf_gnn_sid"
+
+    def _client_ip(self) -> str:
+        return self.client_address[0] if self.client_address else "unknown"
+
+    def _send_security_headers(self, is_html: bool = False):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if is_html:
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src 'self' https://fonts.gstatic.com data:; "
+                "img-src 'self' data:; "
+                "connect-src 'self'; "
+                "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+            )
 
-    def _send_json(self, status_code: int, payload: Dict[str, Any]):
+    def _build_session_cookie(self, token: str, max_age: int) -> str:
+        parts = [
+            f"{self.COOKIE_NAME}={token}",
+            "HttpOnly",
+            "SameSite=Strict",
+            "Path=/",
+            f"Max-Age={max(0, int(max_age))}",
+        ]
+        is_https = (
+            os.environ.get("EBPF_GNN_COOKIE_SECURE") == "1"
+            or self.headers.get("X-Forwarded-Proto", "").lower() == "https"
+        )
+        if is_https:
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def _send_json(self, status_code: int, payload: Dict[str, Any], extra_cookies: Optional[List[str]] = None):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self._send_security_headers()
+        self._send_security_headers(is_html=False)
+        for ck in extra_cookies or []:
+            self.send_header("Set-Cookie", ck)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
-    def _is_authorized(self) -> bool:
-        configured_token: Optional[str] = os.environ.get("EBPF_GNN_API_TOKEN")
-        if not configured_token:
-            return True
+    def _get_session_cookie(self) -> str:
+        raw_cookie = self.headers.get("Cookie", "")
+        if not raw_cookie:
+            return ""
+        c = SimpleCookie()
+        try:
+            c.load(raw_cookie)
+        except Exception:
+            return ""
+        morsel = c.get(self.COOKIE_NAME)
+        return morsel.value if morsel else ""
+
+    def _authenticate_request(self, verify_csrf: bool = False) -> Tuple[Optional[Dict[str, Any]], bool]:
+        """
+        Authenticates request via EBPF_GNN_API_TOKEN Bearer header (when configured)
+        or via HttpOnly SQLite-backed session cookie.
+        Returns (user_dict, is_service_bearer). Raises AuthError on invalid/missing CSRF.
+        """
         auth_header = self.headers.get("Authorization", "")
-        if not auth_header.startswith("Bearer "):
-            return False
-        supplied = auth_header[7:]
-        return hmac.compare_digest(supplied, configured_token)
+        configured_token: Optional[str] = os.environ.get("EBPF_GNN_API_TOKEN")
+        if auth_header.startswith("Bearer "):
+            supplied = auth_header[7:]
+            if configured_token and hmac.compare_digest(supplied, configured_token):
+                return (
+                    {
+                        "id": 0,
+                        "username": "api-service-account",
+                        "email": "service@ebpf-gnn.local",
+                        "full_name": "Headless API Service Account",
+                        "role": "security_admin",
+                        "role_label": ROLE_LABELS["security_admin"],
+                        "is_active": True,
+                        "permissions": ["soc:read", "soc:simulate", "soc:ingest", "soc:triage", "soc:mitigate", "audit:read"],
+                    },
+                    True,
+                )
+            raise AuthError("Unauthorized: invalid Bearer token", 401)
+
+        # If EBPF_GNN_API_TOKEN is set and caller provided neither valid cookie nor valid Bearer, fail 401
+        raw_sid = self._get_session_cookie()
+        if not raw_sid:
+            raise AuthError("Unauthorized: authentication required", 401)
+
+        user = STATE.auth.validate_session(raw_sid)
+        if user is None:
+            raise AuthError("Unauthorized: session expired or invalid", 401)
+
+        if verify_csrf:
+            supplied_csrf = self.headers.get("X-CSRF-Token", "")
+            expected_csrf = user.get("csrf_token", "")
+            if not supplied_csrf or not expected_csrf or not hmac.compare_digest(supplied_csrf, expected_csrf):
+                STATE.auth.log_security_event(
+                    actor_username=user["username"],
+                    actor_user_id=user["id"],
+                    actor_role=user["role"],
+                    action="CSRF_REJECTED",
+                    status="DENIED",
+                    target=self.path,
+                    ip_address=self._client_ip(),
+                )
+                raise AuthError("Forbidden: missing or invalid CSRF token", 403)
+
+        return user, False
+
+    def _require_access(self, permission: str, verify_csrf: bool = False) -> Optional[Dict[str, Any]]:
+        try:
+            user, _ = self._authenticate_request(verify_csrf=verify_csrf)
+            STATE.auth.require_permission(user, permission)
+            return user
+        except AuthError as exc:
+            if verify_csrf or self.command == "POST":
+                self._drain_request_body()
+            self._send_json(exc.status_code, {"error": exc.message})
+            return None
 
     def _drain_request_body(self, max_drain: int = 4 * MAX_BODY_BYTES):
-        """Drains modest unread POST bodies so TCP clients read 401/413/429 cleanly without RST."""
+        """Drains modest unread POST bodies so TCP clients read 401/403/413/429 cleanly."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except (TypeError, ValueError):
@@ -393,31 +542,56 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 content = f.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self._send_security_headers()
+            self.send_header("Cache-Control", "no-store")
+            self._send_security_headers(is_html=True)
             self.send_header("Content-Length", str(len(content)))
             self.end_headers()
             self.wfile.write(content)
+            return
 
-        elif path == "/api/health":
+        if path == "/api/health":
             ebpf_env = check_ebpf_environment(
                 bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
                 shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
             )
             self._send_json(200, {
                 "status": "ok",
+                "auth_required": True,
+                "needs_initial_setup": STATE.auth.needs_initial_setup(),
                 "model_loaded": os.path.exists(CHECKPOINT_PATH),
                 "checkpoint_path": "gnn_engine/weights/ebpf_gnn_best.pt",
+                "v3_model_loaded": STATE.v3_checkpoint_info.get("loaded", False),
+                "v3_checkpoint": STATE.v3_checkpoint_info,
                 "dataset_loaded": os.path.exists(CORPUS_JSON_PATH),
                 "dataset_samples": STATE.dataset_samples,
+                "v3_dataset_samples": STATE.v3_dataset_samples,
                 "device": STATE.engine.device,
                 "threshold": STATE.engine.threshold,
                 "k8s_execution_mode": STATE.mitigator.execution_mode,
-                "auth_enabled": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
+                "auth_enabled": True,
+                "bearer_token_configured": bool(os.environ.get("EBPF_GNN_API_TOKEN")),
                 "last_updated_utc": STATE.last_updated_utc,
                 "ebpf_environment": ebpf_env,
             })
+            return
 
-        elif path == "/api/metrics":
+        if path == "/api/auth/me":
+            try:
+                user, _ = self._authenticate_request(verify_csrf=False)
+                self._send_json(200, {
+                    "authenticated": True,
+                    "user": {k: v for k, v in user.items() if k != "csrf_token"},
+                    "csrf_token": user.get("csrf_token", ""),
+                    "session_expires_utc": user.get("session_expires_utc"),
+                })
+            except AuthError as exc:
+                self._send_json(exc.status_code, {"authenticated": False, "error": exc.message})
+            return
+
+        if path == "/api/metrics":
+            user = self._require_access("soc:read")
+            if user is None:
+                return
             with STATE.lock:
                 lats = list(STATE.latencies_ms)
                 payload = {
@@ -433,7 +607,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "p95_latency_ms": float(np.percentile(lats, 95)) if lats else 0.0,
                     "recent_latencies_ms": lats[-12:],
                     "checkpoint_metrics": STATE.checkpoint_metrics,
+                    "v3_checkpoint_info": STATE.v3_checkpoint_info,
                     "dataset_samples": STATE.dataset_samples,
+                    "v3_dataset_samples": STATE.v3_dataset_samples,
                     "k8s_execution_mode": STATE.mitigator.execution_mode,
                     "ebpf_supported": check_ebpf_environment(
                         bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
@@ -441,8 +617,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )["supported"],
                 }
             self._send_json(200, payload)
+            return
 
-        elif path == "/api/alerts":
+        if path == "/api/alerts":
+            user = self._require_access("soc:read")
+            if user is None:
+                return
             with STATE.lock:
                 alerts_copy = list(reversed(STATE.alerts))
                 audit_copy = list(reversed(STATE.mitigator.audit_history[-50:]))
@@ -451,8 +631,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "alerts": alerts_copy,
                 "audit_history": audit_copy,
             })
+            return
 
-        elif path == "/api/dataset":
+        if path == "/api/incidents":
+            user = self._require_access("soc:read")
+            if user is None:
+                return
+            with STATE.lock:
+                incidents = list(reversed(STATE.alerts))
+            self._send_json(200, {"count": len(incidents), "incidents": incidents})
+            return
+
+        if path == "/api/dataset":
+            user = self._require_access("soc:read")
+            if user is None:
+                return
             if not os.path.exists(CORPUS_JSON_PATH):
                 self._send_json(404, {"error": "provenance_corpus.json not found"})
                 return
@@ -461,9 +654,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(200, {
                 "metadata": corpus.get("metadata", {}),
                 "total_samples": corpus.get("total_samples", 0),
+                "v3_challenge_samples": STATE.v3_dataset_samples,
+                "v3_checkpoint": STATE.v3_checkpoint_info,
             })
+            return
 
-        elif path == "/api/simulate":
+        if path == "/api/models":
+            user = self._require_access("soc:read")
+            if user is None:
+                return
+            self._send_json(200, {
+                "active_runtime_checkpoint": {
+                    "path": "gnn_engine/weights/ebpf_gnn_best.pt",
+                    "version": "v1-edge-conditioned",
+                    "loaded": os.path.exists(CHECKPOINT_PATH),
+                    "threshold": STATE.engine.threshold,
+                    "device": STATE.engine.device,
+                    "metrics": STATE.checkpoint_metrics,
+                },
+                "v3_research_checkpoint": STATE.v3_checkpoint_info,
+            })
+            return
+
+        if path == "/api/simulate":
+            user = self._require_access("soc:simulate")
+            if user is None:
+                return
             scenario = query.get("scenario", ["nginx"])[0]
             scenario_map = {
                 "nginx": (STATE.generator.generate_nginx_workload, "web-frontend-pod"),
@@ -481,22 +697,141 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             gen_fn, pod_name = scenario_map[scenario]
             events = gen_fn()
-            payload = STATE.evaluate_events(events, pod_name=pod_name, scenario=scenario, persistent_dag=False)
+            payload = STATE.evaluate_events(
+                events,
+                pod_name=pod_name,
+                scenario=scenario,
+                persistent_dag=False,
+                actor_username=user["username"],
+            )
+            STATE.auth.log_security_event(
+                actor_username=user["username"],
+                actor_user_id=user["id"],
+                actor_role=user["role"],
+                action="SCENARIO_SIMULATED",
+                status="SUCCESS",
+                target=scenario,
+                ip_address=self._client_ip(),
+                details=f"score={payload['breakout_score']:.4f},class={payload['threat_classification']}",
+            )
             self._send_json(200, payload)
+            return
 
-        else:
-            self._send_json(404, {"error": "Endpoint not found"})
+        if path == "/api/users":
+            user = self._require_access("users:manage")
+            if user is None:
+                return
+            self._send_json(200, {
+                "users": STATE.auth.list_users(user),
+                "active_sessions": STATE.auth.list_active_sessions(user),
+                "roles": [{"id": r, "label": ROLE_LABELS[r]} for r in VALID_ROLES],
+            })
+            return
+
+        if path == "/api/audit-logs":
+            user = self._require_access("audit:read")
+            if user is None:
+                return
+            limit = int(query.get("limit", ["120"])[0])
+            with STATE.lock:
+                k8s_audit = list(reversed(STATE.mitigator.audit_history[-80:]))
+            self._send_json(200, {
+                "security_audit_logs": STATE.auth.list_audit_logs(user, limit=limit),
+                "login_history": STATE.auth.list_login_history(user, limit=limit),
+                "k8s_mitigation_audit": k8s_audit,
+            })
+            return
+
+        self._send_json(404, {"error": "Endpoint not found"})
 
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        client_ip = self._client_ip()
 
-        if not self._is_authorized():
+        # Public pre-auth routes (do not require existing session cookie or CSRF)
+        if path in {"/api/auth/setup", "/api/auth/login", "/api/auth/reset-request", "/api/auth/reset-confirm"}:
+            try:
+                body = self._read_json_body()
+            except PayloadTooLargeError as exc:
+                self._send_json(413, {"error": str(exc)})
+                return
+            except Exception as exc:
+                self._send_json(400, {"error": f"Invalid JSON body: {exc}"})
+                return
+
+            try:
+                if path == "/api/auth/setup":
+                    user = STATE.auth.bootstrap_initial_admin(
+                        username=body.get("username", ""),
+                        email=body.get("email", ""),
+                        full_name=body.get("full_name", "Platform Super Administrator"),
+                        password=body.get("password", ""),
+                        ip_address=client_ip,
+                    )
+                    auth_user, raw_sid, csrf_tok, ttl = STATE.auth.authenticate(
+                        user["username"], body.get("password", ""), ip_address=client_ip,
+                        user_agent=self.headers.get("User-Agent", ""),
+                    )
+                    cookie = self._build_session_cookie(raw_sid, ttl)
+                    self._send_json(201, {
+                        "authenticated": True,
+                        "user": auth_user,
+                        "csrf_token": csrf_tok,
+                    }, extra_cookies=[cookie])
+                    return
+
+                if path == "/api/auth/login":
+                    auth_user, raw_sid, csrf_tok, ttl = STATE.auth.authenticate(
+                        identifier=body.get("identifier") or body.get("username") or body.get("email") or "",
+                        password=body.get("password", ""),
+                        ip_address=client_ip,
+                        user_agent=self.headers.get("User-Agent", ""),
+                    )
+                    cookie = self._build_session_cookie(raw_sid, ttl)
+                    self._send_json(200, {
+                        "authenticated": True,
+                        "user": auth_user,
+                        "csrf_token": csrf_tok,
+                        "session_expires_in_seconds": ttl,
+                    }, extra_cookies=[cookie])
+                    return
+
+                if path == "/api/auth/reset-request":
+                    STATE.auth.create_password_reset_token(
+                        target_username_or_email=body.get("identifier") or body.get("username") or body.get("email") or "",
+                        actor=None,
+                        ip_address=client_ip,
+                    )
+                    self._send_json(200, {
+                        "status": "accepted",
+                        "message": "If an active account matches, an administrator-assisted one-time reset request has been logged.",
+                    })
+                    return
+
+                if path == "/api/auth/reset-confirm":
+                    uname = STATE.auth.confirm_password_reset(
+                        raw_token=body.get("token", ""),
+                        new_password=body.get("new_password", ""),
+                        ip_address=client_ip,
+                    )
+                    self._send_json(200, {"status": "password_reset_complete", "username": uname})
+                    return
+            except AuthError as exc:
+                self._send_json(exc.status_code, {"error": exc.message})
+                return
+
+        # All other POST endpoints require authenticated session + CSRF verification (unless service Bearer token)
+        try:
+            user, is_bearer = self._authenticate_request(verify_csrf=False)
+            if not is_bearer:
+                # Re-validate with CSRF check explicitly for cookie sessions
+                user, _ = self._authenticate_request(verify_csrf=True)
+        except AuthError as exc:
             self._drain_request_body()
-            self._send_json(401, {"error": "Unauthorized: valid Bearer token required"})
+            self._send_json(exc.status_code, {"error": exc.message})
             return
 
-        client_ip = self.client_address[0] if self.client_address else "unknown"
         if not STATE.check_rate_limit(client_ip):
             self._drain_request_body()
             self._send_json(429, {"error": "Rate limit exceeded; slow down mutating requests"})
@@ -511,120 +846,249 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": f"Invalid JSON body: {exc}"})
             return
 
-        if path == "/api/mitigate":
-            pod_name = body.get("pod_name")
-            namespace = body.get("namespace", "production")
-            action = body.get("action", "mitigate")
-            if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
-                self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
-                return
-            if action not in {"mitigate", "rollback"}:
-                self._send_json(400, {"error": "action must be 'mitigate' or 'rollback'"})
+        try:
+            if path == "/api/auth/logout":
+                raw_sid = self._get_session_cookie()
+                STATE.auth.logout(raw_sid, ip_address=client_ip)
+                expired_cookie = self._build_session_cookie("", 0)
+                self._send_json(200, {"status": "logged_out"}, extra_cookies=[expired_cookie])
                 return
 
-            with STATE.lock:
-                if action == "rollback":
-                    result = STATE.mitigator.rollback_mitigation(pod_name=pod_name, namespace=namespace)
-                else:
-                    policy_name = body.get("policy")
-                    try:
-                        policy = MitigationPolicy(policy_name) if policy_name else None
-                    except ValueError:
-                        self._send_json(400, {"error": f"Invalid policy '{policy_name}'"})
-                        return
-                    try:
-                        score = float(body.get("breakout_score", 0.95))
-                    except (TypeError, ValueError):
-                        self._send_json(400, {"error": "breakout_score must be a numeric value in [0.0, 1.0]"})
-                        return
-                    if not (0.0 <= score <= 1.0):
-                        self._send_json(400, {"error": "breakout_score must be between 0.0 and 1.0"})
-                        return
-                    result = STATE.mitigator.execute_mitigation(
-                        pod_name=pod_name,
-                        namespace=namespace,
-                        subgraph=None,
-                        breakout_score=score,
-                        policy_override=policy,
-                    )
-                    if result.get("status") == "MITIGATED":
-                        STATE.mitigations_executed += 1
-                STATE.last_mitigation_status = result.get("status", STATE.last_mitigation_status)
-                STATE.last_updated_utc = datetime.now(timezone.utc).isoformat()
-            self._send_json(200, result)
-
-        elif path == "/api/events":
-            raw_events = body.get("events", [])
-            if not isinstance(raw_events, list) or len(raw_events) == 0:
-                self._send_json(400, {"error": "events non-empty list is required"})
-                return
-            if len(raw_events) > MAX_EVENTS_PER_BATCH:
-                self._send_json(400, {"error": f"Maximum {MAX_EVENTS_PER_BATCH} events per batch"})
-                return
-            pod_name = body.get("pod_name")
-            namespace = body.get("namespace", "default")
-            if not pod_name or not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
-                self._send_json(400, {"error": "pod_name is required and pod_name/namespace must be valid RFC 1123 Kubernetes names"})
+            if path == "/api/auth/change-password":
+                STATE.auth.change_own_password(
+                    user=user,
+                    current_password=body.get("current_password", ""),
+                    new_password=body.get("new_password", ""),
+                    keep_session_id=user.get("session_id"),
+                    ip_address=client_ip,
+                )
+                self._send_json(200, {"status": "password_updated"})
                 return
 
-            container_id = body.get("container_id")
-            if container_id is not None and not is_valid_container_id(container_id):
-                self._send_json(400, {"error": "container_id must be a 12-64 char lowercase hex string"})
+            if path == "/api/incidents/update":
+                STATE.auth.require_permission(user, "soc:triage")
+                alert_id = int(body.get("alert_id", 0))
+                new_status = str(body.get("investigation_status", "")).upper()
+                notes = str(body.get("analyst_notes", ""))[:500]
+                if new_status not in INCIDENT_STATUSES:
+                    self._send_json(400, {"error": f"investigation_status must be one of {INCIDENT_STATUSES}"})
+                    return
+                updated_item = None
+                with STATE.lock:
+                    for item in STATE.alerts:
+                        if int(item.get("id", -1)) == alert_id:
+                            item["investigation_status"] = new_status
+                            item["analyst_notes"] = notes
+                            item["updated_by"] = user["username"]
+                            item["updated_utc"] = datetime.now(timezone.utc).isoformat()
+                            updated_item = dict(item)
+                            break
+                if updated_item is None:
+                    self._send_json(404, {"error": f"Incident id {alert_id} not found"})
+                    return
+                STATE.auth.log_security_event(
+                    actor_username=user["username"],
+                    actor_user_id=user["id"],
+                    actor_role=user["role"],
+                    action="INCIDENT_UPDATED",
+                    status="SUCCESS",
+                    target=f"incident:{alert_id}",
+                    ip_address=client_ip,
+                    details=f"status={new_status}",
+                )
+                self._send_json(200, updated_item)
                 return
 
-            try:
-                sys_events = []
-                for ev in raw_events:
-                    if not isinstance(ev, dict):
-                        raise TypeError("each event must be a JSON object")
-                    ev_cid = ev.get("container_id", container_id)
-                    if ev_cid is not None and not is_valid_container_id(ev_cid):
-                        raise ValueError("event container_id must be 12-64 lowercase hex chars")
-                    ev_type_val = int(ev["event_type"])
-                    if ev_type_val not in EventType._value2member_map_:
-                        raise ValueError(f"unsupported event_type {ev_type_val}")
-                    sys_events.append(
-                        SysEvent(
-                            timestamp_ns=int(ev.get("timestamp_ns", time.time_ns())),
-                            pid=int(ev["pid"]),
-                            tgid=int(ev.get("tgid", ev["pid"])),
-                            ppid=int(ev.get("ppid", 1)),
-                            uid=int(ev.get("uid", 1000)),
-                            gid=int(ev.get("gid", 1000)),
-                            cap_effective=int(ev.get("cap_effective", 0)),
-                            mnt_ns_id=int(ev.get("mnt_ns_id", 4026532001)),
-                            pid_ns_id=int(ev.get("pid_ns_id", 4026532001)),
-                            net_ns_id=int(ev.get("net_ns_id", 4026532001)),
-                            event_type=EventType(ev_type_val),
-                            sub_type=int(ev.get("sub_type", 0)),
-                            target_pid=int(ev.get("target_pid", 0)),
-                            bytes_transferred=int(ev.get("bytes_transferred", 0)),
-                            comm=str(ev.get("comm", "proc"))[:16],
-                            target_path=str(ev.get("target_path", ""))[:128],
-                            container_id=ev_cid,
+            if path == "/api/users":
+                created = STATE.auth.create_user(
+                    actor=user,
+                    username=body.get("username", ""),
+                    email=body.get("email", ""),
+                    full_name=body.get("full_name", ""),
+                    role=body.get("role", "viewer"),
+                    password=body.get("password", ""),
+                    ip_address=client_ip,
+                )
+                self._send_json(201, {"user": created})
+                return
+
+            if path == "/api/users/update":
+                uid = int(body.get("user_id", 0))
+                updated = STATE.auth.update_user(
+                    actor=user,
+                    target_user_id=uid,
+                    role=body.get("role"),
+                    full_name=body.get("full_name"),
+                    email=body.get("email"),
+                    is_active=body.get("is_active"),
+                    ip_address=client_ip,
+                )
+                self._send_json(200, {"user": updated})
+                return
+
+            if path == "/api/users/revoke-sessions":
+                uid = int(body.get("user_id", 0))
+                revoked_count = STATE.auth.revoke_user_sessions(actor=user, target_user_id=uid, ip_address=client_ip)
+                self._send_json(200, {"user_id": uid, "revoked_sessions": revoked_count})
+                return
+
+            if path == "/api/users/reset-token":
+                STATE.auth.require_permission(user, "users:manage")
+                ident = str(body.get("username") or body.get("email") or "").strip()
+                raw_tok = STATE.auth.create_password_reset_token(ident, actor=user, ip_address=client_ip)
+                if not raw_tok:
+                    self._send_json(404, {"error": "Active target user not found"})
+                    return
+                self._send_json(200, {"status": "reset_token_issued", "one_time_token": raw_tok, "expires_seconds": 900})
+                return
+
+            if path == "/api/mitigate":
+                STATE.auth.require_permission(user, "soc:mitigate")
+                pod_name = body.get("pod_name")
+                namespace = body.get("namespace", "production")
+                action = body.get("action", "mitigate")
+                if not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
+                    self._send_json(400, {"error": "pod_name and namespace must be valid RFC 1123 Kubernetes names"})
+                    return
+                if action not in {"mitigate", "rollback"}:
+                    self._send_json(400, {"error": "action must be 'mitigate' or 'rollback'"})
+                    return
+
+                with STATE.lock:
+                    if action == "rollback":
+                        result = STATE.mitigator.rollback_mitigation(pod_name=pod_name, namespace=namespace)
+                    else:
+                        policy_name = body.get("policy")
+                        try:
+                            policy = MitigationPolicy(policy_name) if policy_name else None
+                        except ValueError:
+                            self._send_json(400, {"error": f"Invalid policy '{policy_name}'"})
+                            return
+                        try:
+                            score = float(body.get("breakout_score", 0.95))
+                        except (TypeError, ValueError):
+                            self._send_json(400, {"error": "breakout_score must be a numeric value in [0.0, 1.0]"})
+                            return
+                        if not (0.0 <= score <= 1.0):
+                            self._send_json(400, {"error": "breakout_score must be between 0.0 and 1.0"})
+                            return
+                        result = STATE.mitigator.execute_mitigation(
                             pod_name=pod_name,
-                            telemetry_source=(
-                                str(ev.get("telemetry_source", "api_ingest"))
-                                if str(ev.get("telemetry_source", "api_ingest")) in {"api_ingest", "synthetic_simulator"}
-                                or check_ebpf_environment(
-                                    bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
-                                    shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
-                                )["supported"]
-                                else "api_ingest"
-                            ),
+                            namespace=namespace,
+                            subgraph=None,
+                            breakout_score=score,
+                            policy_override=policy,
                         )
-                    )
-            except (KeyError, ValueError, TypeError) as exc:
-                self._send_json(400, {"error": f"Invalid event payload: {exc}"})
+                        if result.get("status") == "MITIGATED":
+                            STATE.mitigations_executed += 1
+                    STATE.last_mitigation_status = result.get("status", STATE.last_mitigation_status)
+                    STATE.last_updated_utc = datetime.now(timezone.utc).isoformat()
+                STATE.auth.log_security_event(
+                    actor_username=user["username"],
+                    actor_user_id=user["id"],
+                    actor_role=user["role"],
+                    action=f"K8S_{action.upper()}",
+                    status=result.get("status", "UNKNOWN"),
+                    target=f"{namespace}/{pod_name}",
+                    ip_address=client_ip,
+                    details=f"policy={result.get('policy', action)},mode={result.get('execution_mode')}",
+                )
+                self._send_json(200, result)
                 return
 
-            payload = STATE.evaluate_events(
-                sys_events, pod_name=pod_name, namespace=namespace, scenario="api_ingest", persistent_dag=True
-            )
-            self._send_json(200, payload)
+            if path == "/api/events":
+                STATE.auth.require_permission(user, "soc:ingest")
+                raw_events = body.get("events", [])
+                if not isinstance(raw_events, list) or len(raw_events) == 0:
+                    self._send_json(400, {"error": "events non-empty list is required"})
+                    return
+                if len(raw_events) > MAX_EVENTS_PER_BATCH:
+                    self._send_json(400, {"error": f"Maximum {MAX_EVENTS_PER_BATCH} events per batch"})
+                    return
+                pod_name = body.get("pod_name")
+                namespace = body.get("namespace", "default")
+                if not pod_name or not is_valid_k8s_name(pod_name) or not is_valid_k8s_name(namespace):
+                    self._send_json(400, {"error": "pod_name is required and pod_name/namespace must be valid RFC 1123 Kubernetes names"})
+                    return
 
-        else:
+                container_id = body.get("container_id")
+                if container_id is not None and not is_valid_container_id(container_id):
+                    self._send_json(400, {"error": "container_id must be a 12-64 char lowercase hex string"})
+                    return
+
+                try:
+                    sys_events = []
+                    ebpf_ok = check_ebpf_environment(
+                        bpf_obj_path=os.path.join(ROOT_DIR, "ebpf", "probes.bpf.o"),
+                        shim_path=os.path.join(ROOT_DIR, "ebpf", "libebpf_collector.so"),
+                    )["supported"]
+                    for ev in raw_events:
+                        if not isinstance(ev, dict):
+                            raise TypeError("each event must be a JSON object")
+                        ev_cid = ev.get("container_id", container_id)
+                        if ev_cid is not None and not is_valid_container_id(ev_cid):
+                            raise ValueError("event container_id must be 12-64 lowercase hex chars")
+                        ev_type_val = int(ev["event_type"])
+                        if ev_type_val not in EventType._value2member_map_:
+                            raise ValueError(f"unsupported event_type {ev_type_val}")
+                        sys_events.append(
+                            SysEvent(
+                                timestamp_ns=int(ev.get("timestamp_ns", time.time_ns())),
+                                pid=int(ev["pid"]),
+                                tgid=int(ev.get("tgid", ev["pid"])),
+                                ppid=int(ev.get("ppid", 1)),
+                                uid=int(ev.get("uid", 1000)),
+                                gid=int(ev.get("gid", 1000)),
+                                cap_effective=int(ev.get("cap_effective", 0)),
+                                mnt_ns_id=int(ev.get("mnt_ns_id", 4026532001)),
+                                pid_ns_id=int(ev.get("pid_ns_id", 4026532001)),
+                                net_ns_id=int(ev.get("net_ns_id", 4026532001)),
+                                event_type=EventType(ev_type_val),
+                                sub_type=int(ev.get("sub_type", 0)),
+                                target_pid=int(ev.get("target_pid", 0)),
+                                bytes_transferred=int(ev.get("bytes_transferred", 0)),
+                                comm=str(ev.get("comm", "proc"))[:16],
+                                target_path=str(ev.get("target_path", ""))[:128],
+                                container_id=ev_cid,
+                                pod_name=pod_name,
+                                telemetry_source=(
+                                    str(ev.get("telemetry_source", "api_ingest"))
+                                    if str(ev.get("telemetry_source", "api_ingest")) in {"api_ingest", "synthetic_simulator"}
+                                    or ebpf_ok
+                                    else "api_ingest"
+                                ),
+                            )
+                        )
+                except (KeyError, ValueError, TypeError) as exc:
+                    self._send_json(400, {"error": f"Invalid event payload: {exc}"})
+                    return
+
+                payload = STATE.evaluate_events(
+                    sys_events,
+                    pod_name=pod_name,
+                    namespace=namespace,
+                    scenario="api_ingest",
+                    persistent_dag=True,
+                    actor_username=user["username"],
+                )
+                STATE.auth.log_security_event(
+                    actor_username=user["username"],
+                    actor_user_id=user["id"],
+                    actor_role=user["role"],
+                    action="EVENTS_INGESTED",
+                    status="SUCCESS",
+                    target=f"{namespace}/{pod_name}",
+                    ip_address=client_ip,
+                    details=f"added={payload['events_added']},score={payload['breakout_score']:.4f}",
+                )
+                self._send_json(200, payload)
+                return
+
             self._send_json(404, {"error": "Endpoint not found"})
+        except AuthError as exc:
+            self._send_json(exc.status_code, {"error": exc.message})
+        except (ValueError, TypeError) as exc:
+            self._send_json(400, {"error": f"Invalid request parameter: {exc}"})
 
     def log_message(self, format, *args):
         pass
@@ -638,13 +1102,32 @@ class ConcurrentSocHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def create_server(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
+def create_server(
+    host: str = HOST,
+    port: int = PORT,
+    auth_db_path: Optional[str] = None,
+    session_ttl_seconds: Optional[int] = None,
+) -> ThreadingHTTPServer:
+    if auth_db_path is not None or session_ttl_seconds is not None:
+        STATE.configure_auth(auth_db_path=auth_db_path, session_ttl_seconds=session_ttl_seconds)
     return ConcurrentSocHTTPServer((host, port), DashboardHandler)
 
 
-def run_dashboard_server(host: str = HOST, port: int = PORT):
-    server = create_server(host=host, port=port)
-    print(f"[+] eBPF-GNN SOC Dashboard running at http://{host}:{port}/")
+def run_dashboard_server(
+    host: str = HOST,
+    port: int = PORT,
+    auth_db_path: Optional[str] = None,
+    session_ttl_seconds: Optional[int] = None,
+):
+    server = create_server(
+        host=host,
+        port=port,
+        auth_db_path=auth_db_path,
+        session_ttl_seconds=session_ttl_seconds,
+    )
+    print(f"[+] eBPF-GNN Enterprise SOC Dashboard running at http://{host}:{port}/")
+    if STATE.auth.needs_initial_setup():
+        print("[!] First-run notice: No administrator account initialized yet. Complete web setup at the URL above or run 'python main.py init-admin'.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

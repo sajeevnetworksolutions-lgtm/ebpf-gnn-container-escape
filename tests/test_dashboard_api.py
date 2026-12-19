@@ -1,6 +1,9 @@
+import http.cookiejar
 import json
 import os
+import secrets
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -17,29 +20,52 @@ class TestDashboardAPI(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = create_server(port=0)
+        cls._tmp_dir = tempfile.TemporaryDirectory()
+        cls.auth_db = os.path.join(cls._tmp_dir.name, "test_dash_auth.db")
+        cls.server = create_server(port=0, auth_db_path=cls.auth_db)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.port}"
+        cls.cj = http.cookiejar.CookieJar()
+        cls.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cls.cj))
+        setup_pw = f"TestAdm!_{secrets.token_urlsafe(12)}"
+        setup_req = urllib.request.Request(
+            f"{cls.base}/api/auth/setup",
+            data=json.dumps({
+                "username": "dash_admin",
+                "email": "dash_admin@soc.local",
+                "full_name": "Dashboard Test Admin",
+                "password": setup_pw,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with cls.opener.open(setup_req, timeout=5) as resp:
+            cls.csrf_token = json.loads(resp.read().decode("utf-8")).get("csrf_token", "")
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+        cls._tmp_dir.cleanup()
 
     def _get(self, path):
-        with urllib.request.urlopen(f"{self.base}{path}", timeout=5) as resp:
+        with self.opener.open(f"{self.base}{path}", timeout=5) as resp:
             return resp.status, resp.read().decode("utf-8")
 
-    def _post(self, path, payload):
+    def _post(self, path, payload, with_auth=True):
+        headers = {"Content-Type": "application/json"}
+        if with_auth and self.csrf_token:
+            headers["X-CSRF-Token"] = self.csrf_token
         req = urllib.request.Request(
             f"{self.base}{path}",
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        opener = self.opener if with_auth else urllib.request.build_opener()
+        with opener.open(req, timeout=5) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
 
     def test_html_and_health_and_metrics(self):
@@ -152,7 +178,7 @@ class TestDashboardAPI(unittest.TestCase):
         os.environ["EBPF_GNN_API_TOKEN"] = "audit-secret-token"
         try:
             with self.assertRaises(urllib.error.HTTPError) as ctx_unauth:
-                self._post("/api/mitigate", {"pod_name": "web-1", "namespace": "default"})
+                self._post("/api/mitigate", {"pod_name": "web-1", "namespace": "default"}, with_auth=False)
             self.assertEqual(ctx_unauth.exception.code, 401)
 
             req = urllib.request.Request(

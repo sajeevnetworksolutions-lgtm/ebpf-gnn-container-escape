@@ -3,11 +3,21 @@
 [![License: Dual BSD/GPL](https://img.shields.io/badge/License-Dual%20BSD%2FGPL-blue.svg)](ebpf/probes.bpf.c)
 [![Framework: PyTorch](https://img.shields.io/badge/ML-PyTorch%20%7C%20GraphSAGE-ee4c2c.svg)](https://pytorch.org/)
 [![Kernel: eBPF / BPF CO-RE](https://img.shields.io/badge/Kernel-eBPF%20%2F%20libbpf-orange.svg)](https://ebpf.io/)
+[![Security: Argon2id + RBAC](https://img.shields.io/badge/Security-Argon2id%20%7C%204--Role%20RBAC-0284c7.svg)](docs/SECURITY_AND_AUTHENTICATION.md)
 [![Kubernetes: Native](https://img.shields.io/badge/K8s-DaemonSet%20Mitigation-326ce5.svg)](k8s/daemonset.yaml)
 
-An in-kernel, provenance-driven detection and autonomous mitigation framework for Kubernetes clusters. `eBPF-GNN` pairs Linux eBPF CO-RE kernel probes (`libbpf` ring buffer) with a streaming **System Provenance Directed Acyclic Graph (DAG)** and an inductive **Edge-Conditioned GraphSAGE** model to detect container escape and privilege escalation subgraphs in **sub-5 ms** latency and trigger **MITRE ATT&CK**-mapped Kubernetes containment.
+An enterprise-grade, provenance-driven detection and autonomous mitigation platform for Kubernetes clusters. `eBPF-GNN` pairs Linux eBPF CO-RE kernel probes (`libbpf` ring buffer) with a streaming **System Provenance Directed Acyclic Graph (DAG)**, an inductive **Edge-Conditioned & Bidirectional Causal GraphSAGE** engine, and a **Light Mode Enterprise SOC Console** protected by Argon2id authentication and strict 4-role RBAC.
 
-> **Baseline & Validation Disclosure:** Primary specification is [docs/RESEARCH_BASELINE.md](docs/RESEARCH_BASELINE.md) (derived from the M.Tech Project Synopsis). Full empirical metrics, dataset accounting, and Windows/simulation boundaries are documented in [docs/VALIDATION_REPORT.md](docs/VALIDATION_REPORT.md), [docs/FINAL_INDEPENDENT_AUDIT.md](docs/FINAL_INDEPENDENT_AUDIT.md), [docs/COMPLETE_SYSTEM_TEST_REPORT.md](docs/COMPLETE_SYSTEM_TEST_REPORT.md), and [docs/DASHBOARD_REDESIGN_REPORT.md](docs/DASHBOARD_REDESIGN_REPORT.md).
+> **Scientific Integrity & Environment Disclosure:**
+> All telemetry benchmarks (`v1` 400-graph corpus and `v3` 1,440-graph privileged-overlap challenge corpus) use **deterministic synthetic simulations** (`telemetry_source="synthetic_simulator"`, `is_real_world_capture=False`), and Kubernetes enforcement executes cleanly in **`simulation_dry_run`** mode on non-cluster hosts. Live Linux kernel CO-RE verification and real Kubernetes cluster enforcement remain unverified in this Windows environment. Full scientific findings, baseline/ablation comparisons, and limitations are documented in [docs/RESEARCH_VALIDATION_AND_ABLATION.md](docs/RESEARCH_VALIDATION_AND_ABLATION.md).
+
+---
+
+## Enterprise SOC Dashboard Previews (Light Mode Only)
+
+| Desktop SOC Console (`1440×900` · Dirty Pipe MITRE T1068 & Provenance DAG) | Mobile Responsive Drawer View (`390×844`) |
+| :---: | :---: |
+| ![Enterprise SOC Desktop View](docs/screenshots/enterprise_soc_desktop.png) | ![Enterprise SOC Mobile View](docs/screenshots/enterprise_soc_mobile.png) |
 
 ---
 
@@ -17,17 +27,21 @@ An in-kernel, provenance-driven detection and autonomous mitigation framework fo
 flowchart LR
     A["Stage 1: K8s Pods<br/>(Container Workloads)"] -->|Syscalls| B["Stage 2: eBPF Probes<br/>(probes.bpf.c + RingBuf)"]
     B -->|Ordered SysEvents| C["Stage 3: Provenance DAG<br/>(G_t = V_t, E_t, phi_V, phi_E)"]
-    C -->|Causal Subgraphs| D["Stage 4: GraphSAGE GNN<br/>(Edge-Conditioned Scoring)"]
-    D -->|Score >= 0.70| E["Stage 5: K8s Mitigation<br/>(MITRE Mapping & Containment)"]
-    D -->|REST API| F["Light Mode SOC Dashboard"]
+    C -->|Causal Subgraphs| D["Stage 4: GraphSAGE GNN<br/>(v1 Runtime + v3 Causal Bidirectional)"]
+    D -->|Breakout Score| E["Stage 5: K8s Mitigation<br/>(MITRE Mapping & Dry-Run Policy)"]
+    D -->|Protected REST API| F["Auth & RBAC Layer<br/>(Argon2id + HttpOnly Cookie + CSRF)"]
+    F -->|Authenticated Views| G["Enterprise Light Mode SOC UI"]
 ```
 
 1. **In-Kernel eBPF Telemetry (`ebpf/`):** CO-RE probes (`probes.bpf.c`, `probes.h`, `collector_shim.c`) capturing `sys_enter_setns`, `sys_enter_execve`, `kprobe/vfs_write`, `sys_enter_ptrace`, `sched_process_fork`, `sys_enter_socket`, and `sys_enter_mount` with capability bitmasks (`cap_effective`), cgroup IDs, namespace inodes, and per-CPU drop counters.
-2. **Userspace Collector (`daemon/ebpf_collector.py`, `daemon/events.py`):** Zero-padding 224-byte `ctypes` ABI decoder, `EventReorderBuffer`, `/proc/<pid>/cgroup` container attribution, and clean kernel resource lifecycle.
-3. **Provenance DAG (`daemon/provenance_dag.py`):** Streaming causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with duplicate-event deduplication, missing-parent tolerance, cycle prevention, bounded backward/forward BFS slicing, and sliding-window pruning.
-4. **Edge-Conditioned GraphSAGE (`gnn_engine/`):** Inductive 3-layer GraphSAGE consuming node features ($\phi_V \in \mathbb{R}^{16}$) and edge features ($\phi_E \in \mathbb{R}^{10}$) with vectorized `scatter_reduce_` readout pooling. Trained with `BCEWithLogitsLoss` on signature-grouped leakage-free splits.
-5. **Autonomous K8s Containment (`daemon/k8s_mitigation.py`, `k8s/`):** Maps threats to MITRE ATT&CK for Containers (`T1611`, `T1610`, `T1055`, `T1068`), selects policy (`QUARANTINE_AND_EVICT`, `QUARANTINE_ISOLATE`, `ALERT_ONLY`), creates deny-all `NetworkPolicy`, evicts pods, supports rollback, and persists JSONL audit logs.
-6. **REST API & Light Mode SOC Dashboard (`dashboard/`):** Thread-safe server (`ConcurrentSocHTTPServer`) exposing `/api/health`, `/api/metrics`, `/api/alerts`, `/api/dataset`, `/api/simulate`, `/api/events`, and `/api/mitigate` with an interactive Light Mode Only SOC console featuring custom `eBPF-GNN` branding/logo, interactive Provenance DAG with Node Inspector & edge timestamps, 8 scenario controls, custom event ingest, policy triggers & rollback, alert filtering, and System Health diagnostics.
+2. **Userspace Collector (`daemon/ebpf_collector.py`, `daemon/events.py`):** 224-byte `ctypes` ABI decoder, `EventReorderBuffer`, `/proc/<pid>/cgroup` container attribution, and clean kernel resource lifecycle.
+3. **Provenance DAG (`daemon/provenance_dag.py`):** Streaming causal graph $G_t = (V_t, E_t, \phi_V, \phi_E)$ with duplicate-event deduplication, missing-parent tolerance, cycle prevention, bounded backward/forward BFS slicing, sliding-window pruning, and opt-in physical host-target namespace preservation (`preserve_host_target_ns=True` for v3).
+4. **GraphSAGE Engines (`gnn_engine/`):**
+   - **v1 Runtime Engine (`gnn_engine/model.py`, `gnn_engine/weights/ebpf_gnn_best.pt`):** Inductive 3-layer GraphSAGE ($\phi_V \in \mathbb{R}^{16}, \phi_E \in \mathbb{R}^{10}$) preserved for baseline pipeline compatibility.
+   - **v3 Causal Bidirectional Extension (`gnn_engine/causal_model.py`, `gnn_engine/weights/ebpf_gnn_v3_causal.pt`):** 14-dim boundary-crossing edge features (`cross_ns_transition`, `iso_to_host_boundary`, `priv_escalation_edge`, `same_ns_edge`) + separate forward/reverse message passing validated against invariant rules, Random Forest, XGBoost, Graph-Level MLP, Strict Isomorphism pairs, and 6-fold LOAO ([RESEARCH_VALIDATION_AND_ABLATION.md](docs/RESEARCH_VALIDATION_AND_ABLATION.md)).
+5. **Enterprise Authentication, Security Hardening & RBAC (`dashboard/auth.py`, `dashboard/server.py`):**
+   - **Argon2id** password hashing, **SQLite server-side HMAC-hashed sessions**, `HttpOnly; SameSite=Strict` cookies (zero tokens in `localStorage`), constant-time `X-CSRF-Token` validation, per-IP login rate limiting, progressive brute-force account lockout, strict security headers, and 4-role backend RBAC (`super_admin`, `security_admin`, `security_analyst`, `viewer`). See [docs/SECURITY_AND_AUTHENTICATION.md](docs/SECURITY_AND_AUTHENTICATION.md).
+6. **Enterprise Light Mode SOC UI (`dashboard/index.html`):** Sidebar-driven SaaS console with First-Run Admin Setup / Sign-In / One-Time Password Reset portal, Overview & Interactive Provenance DAG, Incident Investigation & Triage, Custom Telemetry Ingestion & K8s Dry-Run Containment, Health/Model/Audit Logs, and Super Admin User & Session Management.
 
 ---
 
@@ -43,13 +57,13 @@ flowchart LR
 
 ---
 
-## Verified Benchmark Summary (800 Trials + 5-Fold LOAO)
+## Research & Validation Summary
 
-Measured on synthetic provenance telemetry (`seed=2026`, `simulation_dry_run` mitigation):
-- **Confusion Matrix:** `TP = 500`, `FP = 0`, `TN = 300`, `FN = 0`
-- **Detection Rate (Recall):** `100.00%` | **Precision:** `100.00%` | **F1:** `1.0000` | **FAR:** `0.00%`
-- **Inference Latency:** Mean `1.044 ms` | P50 `0.998 ms` | **P95 `1.464 ms`** (`< 5 ms` target) | P99 `1.737 ms`
-- **Leave-One-Attack-Out (LOAO) Zero-Day Recall:** `100.00%` across all 5 held-out attack families (`0.00%` benign FAR).
+- **v1 Benchmark (`data/benchmark_report.json`, 800 synthetic trials):** `100%` recall / `0%` FAR at `1.044 ms` mean (`1.464 ms` P95) — Phase 1/2 independent research audit (`docs/RESEARCH_VALIDATION_AND_ABLATION.md`) demonstrated this reflected artificial separation in the initial 400-graph corpus (`node_exporter` 100% FP).
+- **v3 Scientific Challenge Corpus (`1,440` graphs across 12 privileged/ambiguous/attack families, `0` signature overlap):**
+  - Untouched v1 suffers `48.17%` benign FPR (`79/164`) on authorized `node_exporter`, `cadvisor`, CSI mounters, Docker CI, and same-NS debuggers; invariant rules suffer `34.76%–100%` FPR.
+  - **Strict Causal Isomorphism (`base10` flags stripped, 3 seeds):** Pooled baselines (`RF`, `XGBoost`, `MLP`) collapse to `0.4790` ROC-AUC and independent-seed `random_topology` to `0.5055` ROC-AUC, while real causal message passing achieves `1.0000` ROC-AUC (`0%` FPR).
+  - **6-Fold Leave-One-Attack-Out:** Bidirectional v3 GraphSAGE retains `100%` recall across all 6 unseen attack vectors, whereas `without_message_passing` misses `100%` of unseen `ptrace` (`0.2890` AUC), `64.2%` of `docker_sock`, and `50%` of `dirty_pipe`.
 
 ---
 
@@ -58,22 +72,21 @@ Measured on synthetic provenance telemetry (`seed=2026`, `simulation_dry_run` mi
 ```bash
 pip install -r requirements.txt
 
-# 1. Generate deterministic dataset corpus (400 graphs, seed=42)
-python daemon/dataset_corpus.py
+# 1. Initialize your first Super Administrator securely (no hardcoded defaults)
+python main.py init-admin --username secops_admin --email admin@soc.local
+# (Or launch the dashboard directly to complete the one-time web setup at http://127.0.0.1:8080/)
 
-# 2. Train GraphSAGE model (leakage-free signature split)
-python main.py train --epochs 30 --seed 42
-
-# 3. Run full test suite (41 unit, integration, API & stress tests)
-python -m pytest -v
-
-# 4. Run 800-trial empirical benchmark + LOAO zero-day evaluation
-python main.py benchmark --trials 100
-
-# 5. Launch Light Mode Web SOC Dashboard (http://127.0.0.1:8080/)
+# 2. Launch the Enterprise Light Mode SOC Dashboard (http://127.0.0.1:8080/)
 python -u main.py dashboard --host 127.0.0.1 --port 8080
 
-# 6. Compile & run live kernel collector (Linux >=5.8 with BTF & root/CAP_BPF)
+# 3. Run the complete 53-test unit, API, research-v3, stress & RBAC security suite
+python -m pytest -v
+
+# 4. Reproduce the v3 multi-seed ablation, strict isomorphism & LOAO experiments
+python -u daemon/challenge_corpus.py
+python -u gnn_engine/research_eval.py
+
+# 5. Compile & run live kernel collector (Linux >=5.8 with BTF & root/CAP_BPF)
 make -C ebpf
 sudo python3 main.py collect
 ```
@@ -85,53 +98,31 @@ sudo python3 main.py collect
 ```
 ebpf-gnn/
 ├── ebpf/                       # Linux Kernel CO-RE eBPF probes & libbpf C shim
-│   ├── probes.bpf.c
-│   ├── probes.h
-│   ├── collector_shim.c
-│   └── Makefile
-├── daemon/                     # Collector, Provenance DAG, Simulator, Mitigation
-│   ├── ebpf_collector.py
-│   ├── events.py
-│   ├── provenance_dag.py
-│   ├── telemetry_generator.py
-│   ├── dataset_corpus.py
-│   └── k8s_mitigation.py
-├── gnn_engine/                 # Edge-Conditioned GraphSAGE Engine
-│   ├── model.py
-│   ├── dataset.py
-│   ├── train.py
-│   ├── inference.py
-│   └── weights/ebpf_gnn_best.pt
-├── dashboard/                  # Light Mode Enterprise SOC UI & Threading REST API
-│   ├── index.html
-│   └── server.py
+├── daemon/
+│   ├── ebpf_collector.py       # Userspace ctypes ringbuf collector
+│   ├── events.py               # Kernel ABI struct definitions
+│   ├── provenance_dag.py       # Causal DAG + opt-in v3 host-target semantics
+│   ├── telemetry_generator.py  # v1 synthetic scenario simulator
+│   ├── dataset_corpus.py       # v1 400-graph corpus builder
+│   ├── challenge_corpus.py     # v3 1,440-graph privileged-overlap challenge corpus
+│   └── k8s_mitigation.py       # MITRE mapping + K8s containment/dry-run engine
+├── gnn_engine/
+│   ├── model.py / dataset.py / train.py / inference.py   # Preserved v1 pipeline
+│   ├── causal_model.py         # v3 14-dim causal edge features + Bidirectional GraphSAGE
+│   ├── research_eval.py        # Multi-seed baselines, ablations, isomorphism & LOAO harness
+│   └── weights/                # ebpf_gnn_best.pt (v1) & ebpf_gnn_v3_causal.pt (v3)
+├── dashboard/
+│   ├── auth.py                 # Argon2id, SQLite sessions, CSRF, lockout & 4-role RBAC
+│   ├── server.py               # Enterprise SOC REST API & security middleware
+│   └── index.html              # Strict Light Mode Enterprise SaaS SOC Console
 ├── k8s/                        # Kubernetes DaemonSet, RBAC & Quarantine NetworkPolicy
-│   ├── daemonset.yaml
-│   ├── rbac.yaml
-│   └── quarantine-networkpolicy.yaml
-├── data/                       # Deterministic Corpus (JSON + PyTorch Tensors)
-│   ├── provenance_corpus.json
-│   └── benchmark_dataset.pt
-├── docs/                       # Research Baseline, Validation & Audit Reports
-│   ├── RESEARCH_BASELINE.md
-│   ├── VALIDATION_REPORT.md
-│   ├── FINAL_INDEPENDENT_AUDIT.md
-│   ├── COMPLETE_SYSTEM_TEST_REPORT.md
-│   ├── DASHBOARD_FUNCTIONAL_VERIFICATION.md
-│   └── DASHBOARD_REDESIGN_REPORT.md
-├── submission/                 # Final M.Tech Academic Delivery Package
-│   ├── MTECH_FINAL_PROJECT_REPORT.md
-│   ├── ARCHITECTURE_DIAGRAMS.md
-│   ├── DATASET_AND_MODEL_DOCUMENTATION.md
-│   ├── DEMONSTRATION_SCRIPT.md
-│   ├── PRESENTATION_OUTLINE.md
-│   ├── VIVA_QUESTIONS_AND_ANSWERS.md
-│   ├── INSTALLATION_AND_EXECUTION_GUIDE.md
-│   ├── TESTING_AND_VERIFICATION_SUMMARY.md
-│   ├── LIMITATIONS_AND_FUTURE_WORK.md
-│   └── FINAL_SUBMISSION_CHECKLIST.md
-├── tests/                      # Complete Pytest/Unittest Suite (41 tests)
-├── benchmark.py
-├── main.py
+├── data/                       # v1 & v3 datasets + research_validation_results.json
+├── docs/
+│   ├── SECURITY_AND_AUTHENTICATION.md
+│   ├── RESEARCH_VALIDATION_AND_ABLATION.md
+│   ├── RESEARCH_BASELINE.md / VALIDATION_REPORT.md / FINAL_INDEPENDENT_AUDIT.md
+│   └── screenshots/            # Verified desktop & mobile SOC captures
+├── tests/                      # 53 automated tests (unit, E2E stress, v3 research, auth/RBAC)
+├── main.py                     # CLI entry point (train, benchmark, demo, collect, dashboard, init-admin)
 └── requirements.txt
 ```

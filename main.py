@@ -10,6 +10,9 @@ Supports:
 """
 
 import argparse
+import getpass
+import os
+import sys
 import time
 from benchmark import run_comprehensive_benchmark
 from daemon.ebpf_collector import EbpfRingBufferCollector, check_ebpf_environment
@@ -126,7 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description="eBPF-GNN: Container Escape Detection Framework")
     parser.add_argument(
         "command",
-        choices=["train", "benchmark", "demo", "collect", "dashboard", "info"],
+        choices=["train", "benchmark", "demo", "collect", "dashboard", "init-admin", "info"],
         help="Command to execute",
     )
     parser.add_argument("--epochs", type=int, default=30, help="Number of training epochs")
@@ -135,6 +138,9 @@ def main():
     parser.add_argument("--no-loao", action="store_true", help="Skip Leave-One-Attack-Out zero-day evaluation")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host address for the SOC Web Dashboard")
     parser.add_argument("--port", type=int, default=8080, help="Port for the SOC Web Dashboard")
+    parser.add_argument("--username", type=str, default="", help="Initial Super Administrator username (for init-admin)")
+    parser.add_argument("--email", type=str, default="", help="Initial Super Administrator email (for init-admin)")
+    parser.add_argument("--full-name", type=str, default="Platform Super Administrator", help="Full name (for init-admin)")
     args = parser.parse_args()
 
     if args.command == "train":
@@ -151,6 +157,26 @@ def main():
         print_banner()
         from dashboard.server import run_dashboard_server
         run_dashboard_server(host=args.host, port=args.port)
+    elif args.command == "init-admin":
+        from dashboard.auth import AuthError, AuthManager
+        auth = AuthManager()
+        if not auth.needs_initial_setup():
+            print("[!] An administrator account already exists. Use the SOC dashboard User & Access Management view.")
+            sys.exit(1)
+        username = args.username.strip() or input("Super Admin Username: ").strip()
+        email = args.email.strip() or input("Super Admin Email: ").strip()
+        pw = os.environ.get("EBPF_GNN_ADMIN_PASSWORD") or getpass.getpass("Super Admin Password (min 12 chars, 3 classes): ")
+        if not os.environ.get("EBPF_GNN_ADMIN_PASSWORD"):
+            pw_confirm = getpass.getpass("Confirm Password: ")
+            if pw != pw_confirm:
+                print("[!] Passwords do not match.")
+                sys.exit(1)
+        try:
+            user = auth.bootstrap_initial_admin(username=username, email=email, password=pw, full_name=args.full_name, ip_address="cli-init")
+            print(f"[+] Created Super Administrator '{user['username']}' ({user['email']}).")
+        except AuthError as exc:
+            print(f"[!] Setup failed: {exc.message}")
+            sys.exit(1)
     elif args.command == "info":
         print_banner()
         print(

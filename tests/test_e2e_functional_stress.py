@@ -6,8 +6,10 @@ Outputs machine-readable results to logs/functional_test_results.json.
 """
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import http.cookiejar
 import json
 import os
+import secrets
 import sys
 import tempfile
 import threading
@@ -73,21 +75,47 @@ class TestCompleteEndToEndFunctional(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        cls._tmp_dir = tempfile.TemporaryDirectory()
+        cls.auth_db = os.path.join(cls._tmp_dir.name, "test_e2e_auth.db")
         cls.weights_path = os.path.join(BASE_DIR, "gnn_engine", "weights", "ebpf_gnn_best.pt")
         cls.engine = BreakoutInferenceEngine(checkpoint_path=cls.weights_path)
-        cls.server = create_server(host="127.0.0.1", port=0)
+        cls.server = create_server(host="127.0.0.1", port=0, auth_db_path=cls.auth_db)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.port}"
+        cj = http.cookiejar.CookieJar()
+        cls.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        setup_pw = f"E2eTest!_{secrets.token_urlsafe(12)}"
+        setup_req = urllib.request.Request(
+            f"{cls.base}/api/auth/setup",
+            data=json.dumps({
+                "username": "e2e_admin",
+                "email": "e2e_admin@soc.local",
+                "full_name": "E2E Admin",
+                "password": setup_pw,
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with cls.opener.open(setup_req, timeout=5) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+            cls.csrf_token = body.get("csrf_token", "")
+            cls.session_cookie = resp.headers.get("Set-Cookie", "").split(";")[0]
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+        cls._tmp_dir.cleanup()
 
     def _http(self, method, path, payload=None, headers=None, raw_data=None):
         hdrs = dict(headers or {})
+        if "Authorization" not in hdrs:
+            if self.session_cookie:
+                hdrs.setdefault("Cookie", self.session_cookie)
+            if method == "POST" and self.csrf_token:
+                hdrs.setdefault("X-CSRF-Token", self.csrf_token)
         data = None
         if raw_data is not None:
             data = raw_data

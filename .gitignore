@@ -21,3 +21,8 @@ Thumbs.db
 # Build artifacts
 ebpf/*.o
 ebpf/vmlinux.h
+
+# Auth runtime state & local secrets (never commit)
+*.db
+data/*.db
+data/.auth_secret
