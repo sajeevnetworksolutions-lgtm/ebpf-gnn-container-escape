@@ -17,6 +17,16 @@ class EntityType:
     NAMESPACE = 3
 
 
+HOST_CONTROL_PATHS = (
+    "/var/run/docker.sock",
+    "/run/docker.sock",
+    "/run/containerd/containerd.sock",
+    "/sys/fs/cgroup/release_agent",
+    "/sys/fs/cgroup/cgroup.procs",
+    "/proc/1/ns/",
+)
+
+
 class ProvenanceDAG:
     """
     Maintains a streaming Directed Acyclic Graph (DAG) of system interactions:
@@ -29,12 +39,14 @@ class ProvenanceDAG:
         host_ns_id: int = 4026531840,
         dedup_edges: bool = True,
         max_seen_cache: int = 50_000,
+        preserve_host_target_ns: bool = False,
     ):
         self.graph = nx.MultiDiGraph()
         self.time_window_ns = time_window_ns
         self.host_ns_id = host_ns_id
         self.dedup_edges = dedup_edges
         self.max_seen_cache = max_seen_cache
+        self.preserve_host_target_ns = preserve_host_target_ns
         self.pid_to_node: Dict[int, str] = {}
         self._seen_events: Set[Tuple] = set()
         self.stats = {
@@ -43,6 +55,46 @@ class ProvenanceDAG:
             "missing_parents": 0,
             "nodes_pruned": 0,
         }
+
+    def _resolve_target_ns(self, path: str, proc_is_host: bool, proc_mnt_ns: int) -> Tuple[bool, int]:
+        """
+        Determines target entity namespace without conflating every sensitive path with host-NS.
+        When preserve_host_target_ns is True, only genuine shared host runtime/control sockets
+        and kernel cgroup/ns interfaces carry intrinsic host_ns provenance.
+        """
+        if not self.preserve_host_target_ns:
+            return proc_is_host, proc_mnt_ns
+        if path and any(path.startswith(prefix) or path == prefix for prefix in HOST_CONTROL_PATHS):
+            return True, self.host_ns_id
+        return proc_is_host, proc_mnt_ns
+
+    def _upsert_artifact_node(
+        self,
+        node_id: str,
+        entity_type: int,
+        path: str,
+        event: SysEvent,
+        proc_is_host: bool,
+        **extra_attrs,
+    ) -> None:
+        tgt_is_host, tgt_ns = self._resolve_target_ns(path, proc_is_host, event.mnt_ns_id)
+        if node_id not in self.graph:
+            self.graph.add_node(
+                node_id,
+                entity_type=entity_type,
+                path=path,
+                created_ts=event.timestamp_ns,
+                last_active_ts=event.timestamp_ns,
+                is_host_ns=tgt_is_host,
+                mnt_ns_id=tgt_ns,
+                **extra_attrs,
+            )
+        else:
+            ndata = self.graph.nodes[node_id]
+            ndata["last_active_ts"] = max(ndata.get("last_active_ts", 0), event.timestamp_ns)
+            if self.preserve_host_target_ns and tgt_is_host:
+                ndata["is_host_ns"] = True
+                ndata["mnt_ns_id"] = self.host_ns_id
 
     def _get_process_node_id(self, pid: int) -> str:
         return f"proc_{pid}"
@@ -207,23 +259,16 @@ class ProvenanceDAG:
 
         elif event.event_type == EventType.EXECVE:
             bin_node = self._get_file_node_id(event.target_path)
-            if bin_node not in self.graph:
-                self.graph.add_node(
-                    bin_node,
-                    entity_type=EntityType.FILE,
-                    path=event.target_path,
-                    created_ts=event.timestamp_ns,
-                    last_active_ts=event.timestamp_ns,
-                    is_host_ns=is_host_ns,
-                    uid=0,
-                    gid=0,
-                    cap_effective=0,
-                    mnt_ns_id=event.mnt_ns_id,
-                )
-            else:
-                self.graph.nodes[bin_node]["last_active_ts"] = max(
-                    self.graph.nodes[bin_node].get("last_active_ts", 0), event.timestamp_ns
-                )
+            self._upsert_artifact_node(
+                bin_node,
+                EntityType.FILE,
+                event.target_path,
+                event,
+                is_host_ns,
+                uid=0,
+                gid=0,
+                cap_effective=0,
+            )
             self._upsert_edge(
                 proc_node,
                 bin_node,
@@ -264,23 +309,16 @@ class ProvenanceDAG:
 
         elif event.event_type == EventType.VFS_WRITE:
             file_node = self._get_file_node_id(event.target_path)
-            if file_node not in self.graph:
-                self.graph.add_node(
-                    file_node,
-                    entity_type=EntityType.FILE,
-                    path=event.target_path,
-                    created_ts=event.timestamp_ns,
-                    last_active_ts=event.timestamp_ns,
-                    is_host_ns=is_host_ns,
-                    uid=0,
-                    gid=0,
-                    cap_effective=0,
-                    mnt_ns_id=event.mnt_ns_id,
-                )
-            else:
-                self.graph.nodes[file_node]["last_active_ts"] = max(
-                    self.graph.nodes[file_node].get("last_active_ts", 0), event.timestamp_ns
-                )
+            self._upsert_artifact_node(
+                file_node,
+                EntityType.FILE,
+                event.target_path,
+                event,
+                is_host_ns,
+                uid=0,
+                gid=0,
+                cap_effective=0,
+            )
             self._upsert_edge(
                 proc_node,
                 file_node,
@@ -323,24 +361,18 @@ class ProvenanceDAG:
 
         elif event.event_type == EventType.SOCK_CREATE:
             sock_node = self._get_socket_node_id(event.pid, str(event.sub_type))
-            if sock_node not in self.graph:
-                self.graph.add_node(
-                    sock_node,
-                    entity_type=EntityType.SOCKET,
-                    path=event.target_path or f"af_{event.sub_type}",
-                    sock_family=event.sub_type,
-                    created_ts=event.timestamp_ns,
-                    last_active_ts=event.timestamp_ns,
-                    is_host_ns=is_host_ns,
-                    uid=event.uid,
-                    gid=event.gid,
-                    cap_effective=0,
-                    mnt_ns_id=event.mnt_ns_id,
-                )
-            else:
-                self.graph.nodes[sock_node]["last_active_ts"] = max(
-                    self.graph.nodes[sock_node].get("last_active_ts", 0), event.timestamp_ns
-                )
+            sock_path = event.target_path or f"af_{event.sub_type}"
+            self._upsert_artifact_node(
+                sock_node,
+                EntityType.SOCKET,
+                sock_path,
+                event,
+                is_host_ns,
+                sock_family=event.sub_type,
+                uid=event.uid,
+                gid=event.gid,
+                cap_effective=0,
+            )
             self._upsert_edge(
                 proc_node,
                 sock_node,
@@ -352,23 +384,16 @@ class ProvenanceDAG:
 
         elif event.event_type == EventType.MOUNT:
             mount_node = self._get_file_node_id(event.target_path)
-            if mount_node not in self.graph:
-                self.graph.add_node(
-                    mount_node,
-                    entity_type=EntityType.FILE,
-                    path=event.target_path,
-                    created_ts=event.timestamp_ns,
-                    last_active_ts=event.timestamp_ns,
-                    is_host_ns=is_host_ns,
-                    uid=0,
-                    gid=0,
-                    cap_effective=0,
-                    mnt_ns_id=event.mnt_ns_id,
-                )
-            else:
-                self.graph.nodes[mount_node]["last_active_ts"] = max(
-                    self.graph.nodes[mount_node].get("last_active_ts", 0), event.timestamp_ns
-                )
+            self._upsert_artifact_node(
+                mount_node,
+                EntityType.FILE,
+                event.target_path,
+                event,
+                is_host_ns,
+                uid=0,
+                gid=0,
+                cap_effective=0,
+            )
             self._upsert_edge(
                 proc_node,
                 mount_node,

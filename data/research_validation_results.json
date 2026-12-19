@@ -1,0 +1,3305 @@
+{
+  "metadata": {
+    "corpus_name": "eBPF-K8s-Challenge-Benchmark-v3.0",
+    "version": "3.0",
+    "telemetry_source": "synthetic_simulator",
+    "is_real_world_capture": false,
+    "disclosure": "Synthetic provenance corpus created for scientific ablation against trivial invariant rules and pooled baselines. Includes benign host-namespace daemons, CAP_SYS_ADMIN CSI mounters, authorized Docker socket CI builders, same-NS PTRACE debuggers, container-local config edits, and co-located disconnected host agents alongside 6 escape families.",
+    "node_feat_dim": 16,
+    "edge_feat_dim": 14
+  },
+  "dataset_info": {
+    "pt_path": "C:\\Users\\91990\\.gemini\\antigravity\\scratch\\ebpf-gnn\\data\\benchmark_dataset_v3_challenge.pt",
+    "json_path": "C:\\Users\\91990\\.gemini\\antigravity\\scratch\\ebpf-gnn\\data\\provenance_corpus_v3_challenge.json",
+    "total": 1440,
+    "train": 816,
+    "val": 327,
+    "test": 297,
+    "unique_signatures": 1222,
+    "cross_split_overlap": 0
+  },
+  "v3_checkpoint_path": "C:\\Users\\91990\\.gemini\\antigravity\\scratch\\ebpf-gnn\\gnn_engine\\weights\\ebpf_gnn_v3_causal.pt",
+  "eval_seeds": [
+    42,
+    101,
+    202,
+    303,
+    404
+  ],
+  "runtime_seconds": 1271.7,
+  "per_family_test_breakdown": {
+    "existing_v1_checkpoint": {
+      "benign_same_ns_debugger": {
+        "total": 24,
+        "correct": 7,
+        "fp_or_fn": 17
+      },
+      "attack_docker_sock": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_privileged_csi": {
+        "total": 26,
+        "correct": 6,
+        "fp_or_fn": 20
+      },
+      "attack_dirty_pipe": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_colocated_ambiguous": {
+        "total": 42,
+        "correct": 24,
+        "fp_or_fn": 18
+      },
+      "attack_runc_leak": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_standard": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_cap_sys_admin": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_host_monitoring": {
+        "total": 24,
+        "correct": 0,
+        "fp_or_fn": 24
+      },
+      "attack_stealth_setns": {
+        "total": 11,
+        "correct": 11,
+        "fp_or_fn": 0
+      },
+      "benign_docker_ci": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_ptrace": {
+        "total": 26,
+        "correct": 26,
+        "fp_or_fn": 0
+      }
+    },
+    "graphsage_bidirectional_v3_seed42": {
+      "benign_same_ns_debugger": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_docker_sock": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_privileged_csi": {
+        "total": 26,
+        "correct": 26,
+        "fp_or_fn": 0
+      },
+      "attack_dirty_pipe": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_colocated_ambiguous": {
+        "total": 42,
+        "correct": 42,
+        "fp_or_fn": 0
+      },
+      "attack_runc_leak": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_standard": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_cap_sys_admin": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "benign_host_monitoring": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_stealth_setns": {
+        "total": 11,
+        "correct": 11,
+        "fp_or_fn": 0
+      },
+      "benign_docker_ci": {
+        "total": 24,
+        "correct": 24,
+        "fp_or_fn": 0
+      },
+      "attack_ptrace": {
+        "total": 26,
+        "correct": 26,
+        "fp_or_fn": 0
+      }
+    }
+  },
+  "baseline_comparison_5seeds": {
+    "existing_v1_checkpoint": {
+      "threshold": 0.7,
+      "precision": 0.6274,
+      "recall": 1.0,
+      "f1": 0.771,
+      "fpr": 0.4817,
+      "roc_auc": 0.8636,
+      "pr_auc": 0.817,
+      "tp": 133,
+      "fp": 79,
+      "tn": 85,
+      "fn": 0
+    },
+    "rule_uid0": {
+      "threshold": 0.5,
+      "precision": 0.4478,
+      "recall": 1.0,
+      "f1": 0.6186,
+      "fpr": 1.0,
+      "roc_auc": 0.5,
+      "pr_auc": 0.4478,
+      "tp": 133,
+      "fp": 164,
+      "tn": 0,
+      "fn": 0
+    },
+    "rule_host_ns": {
+      "threshold": 0.5,
+      "precision": 0.6364,
+      "recall": 1.0,
+      "f1": 0.7778,
+      "fpr": 0.4634,
+      "roc_auc": 0.7683,
+      "pr_auc": 0.6364,
+      "tp": 133,
+      "fp": 76,
+      "tn": 88,
+      "fn": 0
+    },
+    "rule_capabilities": {
+      "threshold": 0.5,
+      "precision": 0.6392,
+      "recall": 0.7594,
+      "f1": 0.6942,
+      "fpr": 0.3476,
+      "roc_auc": 0.7059,
+      "pr_auc": 0.5932,
+      "tp": 101,
+      "fp": 57,
+      "tn": 107,
+      "fn": 32
+    },
+    "rule_combined_invariant": {
+      "threshold": 0.5,
+      "precision": 0.5341,
+      "recall": 1.0,
+      "f1": 0.6963,
+      "fpr": 0.7073,
+      "roc_auc": 0.6463,
+      "pr_auc": 0.5341,
+      "tp": 133,
+      "fp": 116,
+      "tn": 48,
+      "fn": 0
+    },
+    "random_forest": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "xgboost": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "graph_level_mlp": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.48,
+        "std": 0.04
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.4,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_unidirectional_v3": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_bidirectional_v3": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    }
+  },
+  "graph_ablation_5seeds": {
+    "full_bidirectional_causal": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "unidirectional_causal": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_causal_edge_flags": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_edge_features": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_host_ns": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_capabilities": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_sensitive_path": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "without_message_passing": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "random_topology_independent": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 0.9985,
+        "std": 0.003
+      },
+      "recall": {
+        "mean": 0.9985,
+        "std": 0.003
+      },
+      "f1": {
+        "mean": 0.9985,
+        "std": 0.0018
+      },
+      "fpr": {
+        "mean": 0.0012,
+        "std": 0.0024
+      },
+      "roc_auc": {
+        "mean": 0.9999,
+        "std": 0.0001
+      },
+      "pr_auc": {
+        "mean": 0.9999,
+        "std": 0.0001
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 664,
+        "fp": 1,
+        "tn": 819,
+        "fn": 1
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 0.9925,
+          "recall": 1.0,
+          "f1": 0.9963,
+          "fpr": 0.0061,
+          "roc_auc": 0.9998,
+          "pr_auc": 0.9997,
+          "tp": 133,
+          "fp": 1,
+          "tn": 163,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 0.9925,
+          "f1": 0.9962,
+          "fpr": 0.0,
+          "roc_auc": 0.9999,
+          "pr_auc": 0.9999,
+          "tp": 132,
+          "fp": 0,
+          "tn": 164,
+          "fn": 1
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    },
+    "graph_level_mlp": {
+      "n_seeds": 5,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.48,
+        "std": 0.04
+      },
+      "total_cm_across_seeds": {
+        "tp": 665,
+        "fp": 0,
+        "tn": 820,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.4,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 133,
+          "fp": 0,
+          "tn": 164,
+          "fn": 0
+        }
+      ]
+    }
+  },
+  "strict_isomorphism_3seeds": {
+    "random_forest_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 0.4583,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 0.6286,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 0.479,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 0.4484,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.475,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 156,
+        "tn": 0,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        }
+      ]
+    },
+    "xgboost_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 0.4583,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 0.6286,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 0.479,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 0.4484,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 156,
+        "tn": 0,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        }
+      ]
+    },
+    "graph_mlp_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 0.4583,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 0.6286,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 0.479,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 0.4484,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.475,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 156,
+        "tn": 0,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.475,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.479,
+          "pr_auc": 0.4484,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_no_mp_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 0.5181,
+        "std": 0.0846
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 0.6787,
+        "std": 0.0708
+      },
+      "fpr": {
+        "mean": 0.8269,
+        "std": 0.2448
+      },
+      "roc_auc": {
+        "mean": 0.8743,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 0.8106,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 129,
+        "tn": 27,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 0.6377,
+          "recall": 1.0,
+          "f1": 0.7788,
+          "fpr": 0.4808,
+          "roc_auc": 0.8743,
+          "pr_auc": 0.8106,
+          "tp": 44,
+          "fp": 25,
+          "tn": 27,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.8743,
+          "pr_auc": 0.8106,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.8743,
+          "pr_auc": 0.8106,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_random_topo_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 0.4711,
+        "std": 0.012
+      },
+      "recall": {
+        "mean": 0.8409,
+        "std": 0.1401
+      },
+      "f1": {
+        "mean": 0.5996,
+        "std": 0.0371
+      },
+      "fpr": {
+        "mean": 0.8013,
+        "std": 0.1509
+      },
+      "roc_auc": {
+        "mean": 0.5055,
+        "std": 0.0234
+      },
+      "pr_auc": {
+        "mean": 0.4671,
+        "std": 0.0277
+      },
+      "threshold": {
+        "mean": 0.3833,
+        "std": 0.0773
+      },
+      "total_cm_across_seeds": {
+        "tp": 111,
+        "fp": 125,
+        "tn": 31,
+        "fn": 21
+      },
+      "per_seed": [
+        {
+          "threshold": 0.45,
+          "precision": 0.4677,
+          "recall": 0.6591,
+          "f1": 0.5472,
+          "fpr": 0.6346,
+          "roc_auc": 0.5173,
+          "pr_auc": 0.4997,
+          "tp": 29,
+          "fp": 33,
+          "tn": 19,
+          "fn": 15
+        },
+        {
+          "threshold": 0.425,
+          "precision": 0.4583,
+          "recall": 1.0,
+          "f1": 0.6286,
+          "fpr": 1.0,
+          "roc_auc": 0.4729,
+          "pr_auc": 0.432,
+          "tp": 44,
+          "fp": 52,
+          "tn": 0,
+          "fn": 0
+        },
+        {
+          "threshold": 0.275,
+          "precision": 0.4872,
+          "recall": 0.8636,
+          "f1": 0.623,
+          "fpr": 0.7692,
+          "roc_auc": 0.5264,
+          "pr_auc": 0.4697,
+          "tp": 38,
+          "fp": 40,
+          "tn": 12,
+          "fn": 6
+        }
+      ]
+    },
+    "graphsage_unidirectional_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 0,
+        "tn": 156,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_bidirectional_base10": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 0,
+        "tn": 156,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_unidirectional_14dim": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 0,
+        "tn": 156,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        }
+      ]
+    },
+    "graphsage_bidirectional_14dim": {
+      "n_seeds": 3,
+      "precision": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "f1": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "fpr": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "roc_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "pr_auc": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "threshold": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "total_cm_across_seeds": {
+        "tp": 132,
+        "fp": 0,
+        "tn": 156,
+        "fn": 0
+      },
+      "per_seed": [
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        },
+        {
+          "threshold": 0.5,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "fpr": 0.0,
+          "roc_auc": 1.0,
+          "pr_auc": 1.0,
+          "tp": 44,
+          "fp": 0,
+          "tn": 52,
+          "fn": 0
+        }
+      ]
+    }
+  },
+  "heldout_families_3seeds": {
+    "heldout_families": [
+      "attack_stealth_setns",
+      "benign_docker_ci",
+      "benign_host_monitoring"
+    ],
+    "test_count": 360,
+    "results": {
+      "random_forest": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.6667,
+          "std": 0.0
+        },
+        "fpr": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "roc_auc": {
+          "mean": 0.994,
+          "std": 0.0064
+        },
+        "pr_auc": {
+          "mean": 0.986,
+          "std": 0.0122
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 360,
+          "tn": 360,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "fpr": 0.5,
+            "roc_auc": 0.9996,
+            "pr_auc": 0.9986,
+            "tp": 120,
+            "fp": 120,
+            "tn": 120,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "fpr": 0.5,
+            "roc_auc": 0.985,
+            "pr_auc": 0.9694,
+            "tp": 120,
+            "fp": 120,
+            "tn": 120,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "fpr": 0.5,
+            "roc_auc": 0.9973,
+            "pr_auc": 0.9899,
+            "tp": 120,
+            "fp": 120,
+            "tn": 120,
+            "fn": 0
+          }
+        ]
+      },
+      "xgboost": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.5911,
+          "std": 0.0
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.743,
+          "std": 0.0
+        },
+        "fpr": {
+          "mean": 0.3458,
+          "std": 0.0
+        },
+        "roc_auc": {
+          "mean": 0.8271,
+          "std": 0.0
+        },
+        "pr_auc": {
+          "mean": 0.5911,
+          "std": 0.0
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 249,
+          "tn": 471,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.5911,
+            "recall": 1.0,
+            "f1": 0.743,
+            "fpr": 0.3458,
+            "roc_auc": 0.8271,
+            "pr_auc": 0.5911,
+            "tp": 120,
+            "fp": 83,
+            "tn": 157,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5911,
+            "recall": 1.0,
+            "f1": 0.743,
+            "fpr": 0.3458,
+            "roc_auc": 0.8271,
+            "pr_auc": 0.5911,
+            "tp": 120,
+            "fp": 83,
+            "tn": 157,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5911,
+            "recall": 1.0,
+            "f1": 0.743,
+            "fpr": 0.3458,
+            "roc_auc": 0.8271,
+            "pr_auc": 0.5911,
+            "tp": 120,
+            "fp": 83,
+            "tn": 157,
+            "fn": 0
+          }
+        ]
+      },
+      "graph_level_mlp": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.5014,
+          "std": 0.002
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.6679,
+          "std": 0.0017
+        },
+        "fpr": {
+          "mean": 0.4972,
+          "std": 0.0039
+        },
+        "roc_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "pr_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 358,
+          "tn": 362,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "fpr": 0.5,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 120,
+            "tn": 120,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5042,
+            "recall": 1.0,
+            "f1": 0.6704,
+            "fpr": 0.4917,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 118,
+            "tn": 122,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6667,
+            "fpr": 0.5,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 120,
+            "tn": 120,
+            "fn": 0
+          }
+        ]
+      },
+      "graphsage_no_mp": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.3922,
+          "std": 0.0021
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.5634,
+          "std": 0.0022
+        },
+        "fpr": {
+          "mean": 0.775,
+          "std": 0.0068
+        },
+        "roc_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "pr_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 558,
+          "tn": 162,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.3947,
+            "recall": 1.0,
+            "f1": 0.566,
+            "fpr": 0.7667,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 184,
+            "tn": 56,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.3896,
+            "recall": 1.0,
+            "f1": 0.5607,
+            "fpr": 0.7833,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 188,
+            "tn": 52,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.3922,
+            "recall": 1.0,
+            "f1": 0.5634,
+            "fpr": 0.775,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 186,
+            "tn": 54,
+            "fn": 0
+          }
+        ]
+      },
+      "graphsage_unidirectional_v3": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.4523,
+          "std": 0.0439
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.6216,
+          "std": 0.0423
+        },
+        "fpr": {
+          "mean": 0.6167,
+          "std": 0.1145
+        },
+        "roc_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "pr_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 444,
+          "tn": 276,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.4959,
+            "recall": 1.0,
+            "f1": 0.663,
+            "fpr": 0.5083,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 122,
+            "tn": 118,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.3922,
+            "recall": 1.0,
+            "f1": 0.5634,
+            "fpr": 0.775,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 186,
+            "tn": 54,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.4688,
+            "recall": 1.0,
+            "f1": 0.6383,
+            "fpr": 0.5667,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 136,
+            "tn": 104,
+            "fn": 0
+          }
+        ]
+      },
+      "graphsage_bidirectional_v3": {
+        "n_seeds": 3,
+        "precision": {
+          "mean": 0.5599,
+          "std": 0.0603
+        },
+        "recall": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "f1": {
+          "mean": 0.716,
+          "std": 0.0483
+        },
+        "fpr": {
+          "mean": 0.4028,
+          "std": 0.0904
+        },
+        "roc_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "pr_auc": {
+          "mean": 1.0,
+          "std": 0.0
+        },
+        "threshold": {
+          "mean": 0.5,
+          "std": 0.0
+        },
+        "total_cm_across_seeds": {
+          "tp": 360,
+          "fp": 290,
+          "tn": 430,
+          "fn": 0
+        },
+        "per_seed": [
+          {
+            "threshold": 0.5,
+            "precision": 0.5195,
+            "recall": 1.0,
+            "f1": 0.6838,
+            "fpr": 0.4625,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 111,
+            "tn": 129,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.515,
+            "recall": 1.0,
+            "f1": 0.6799,
+            "fpr": 0.4708,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 113,
+            "tn": 127,
+            "fn": 0
+          },
+          {
+            "threshold": 0.5,
+            "precision": 0.6452,
+            "recall": 1.0,
+            "f1": 0.7843,
+            "fpr": 0.275,
+            "roc_auc": 1.0,
+            "pr_auc": 1.0,
+            "tp": 120,
+            "fp": 66,
+            "tn": 174,
+            "fn": 0
+          }
+        ]
+      }
+    }
+  },
+  "loao_6families": {
+    "attack_dirty_pipe": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6667,
+        "fpr": 0.0,
+        "roc_auc": 0.9761,
+        "pr_auc": 0.9705,
+        "tp": 60,
+        "fp": 0,
+        "tn": 164,
+        "fn": 60
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 0.85,
+        "f1": 0.9189,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 102,
+        "fp": 0,
+        "tn": 164,
+        "fn": 18
+      }
+    },
+    "attack_runc_leak": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      }
+    },
+    "attack_cap_sys_admin": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      }
+    },
+    "attack_docker_sock": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 0.3583,
+        "f1": 0.5276,
+        "fpr": 0.0,
+        "roc_auc": 0.7118,
+        "pr_auc": 0.7637,
+        "tp": 43,
+        "fp": 0,
+        "tn": 164,
+        "fn": 77
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      }
+    },
+    "attack_ptrace": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0,
+        "roc_auc": 0.289,
+        "pr_auc": 0.3678,
+        "tp": 0,
+        "fp": 0,
+        "tn": 164,
+        "fn": 120
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 0.625,
+        "f1": 0.7692,
+        "fpr": 0.0,
+        "roc_auc": 0.9008,
+        "pr_auc": 0.8958,
+        "tp": 75,
+        "fp": 0,
+        "tn": 164,
+        "fn": 45
+      }
+    },
+    "attack_stealth_setns": {
+      "unseen_attack_count": 120,
+      "test_benign_count": 164,
+      "graphsage_bidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_unidirectional_v3": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "graphsage_no_mp": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      },
+      "xgboost": {
+        "threshold": 0.5,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0,
+        "roc_auc": 1.0,
+        "pr_auc": 1.0,
+        "tp": 120,
+        "fp": 0,
+        "tn": 164,
+        "fn": 0
+      }
+    }
+  }
+}
